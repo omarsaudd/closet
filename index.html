@@ -110,7 +110,7 @@ nav .add svg{width:28px;height:28px}
 </style>
 </head>
 <body>
-<header><h1>Closet <span class="ver" title="App version">v7</span></h1><small id="count">Loading your wardrobe…</small><button class="gear" data-act="settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></header>
+<header><h1>Closet <span class="ver" id="ver" title="App version"></span></h1><small id="count">Loading your wardrobe…</small><button class="gear" data-act="settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></header>
 <main id="view"><p class="empty">Opening your wardrobe…</p></main>
 <nav aria-label="Sections">
   <button data-tab="style" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.2 5.3L20 9l-4.4 3.8L17 19l-5-3-5 3 1.4-6.2L4 9l5.8-.7z"/></svg>Style me</button>
@@ -205,6 +205,7 @@ function render(){
   document.querySelectorAll('nav [data-tab]').forEach(b=>b.dataset.tab===S.tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
   let h='';
   if(S.demo)h+=`<div class="banner"><span>You're looking at a demo closet. Nothing here is saved.</span><button class="btn small" data-act="enddemo">Start mine</button></div>`;
+  if(S.update)h+=`<div class="banner"><span>A new version (v${S.update}) is ready.</span><button class="btn small pink" data-act="update">Update now</button></div>`;
   if(S.installHint)h+=`<div class="banner"><span>Install it: tap the Share button, then <b>Add to Home Screen</b>.</span><button class="btn small ghost" data-act="hidehint">Got it</button></div>`;
   if(S.loaded&&!its.length&&S.tab!=='saved')h+=heroEmpty();
   else if(S.tab==='style')h+=viewStyle();
@@ -637,6 +638,7 @@ document.addEventListener('click',e=>{
     (async()=>{for(const id of l.items){const it=byId(id);if(it)await put({...it,worn:(it.worn||0)+1,lastWorn:Date.now()})}toast('Logged. I\'ll rotate these out for a bit.')})()}
   else if(a==='close')closeSheet();
   else if(a==='settings')openSettings();
+  else if(a==='update'){t.disabled=true;t.textContent='Updating…';applyUpdate()}
   else if(a==='savekey'){const v=$('#apikey').value.trim();if(v&&!v.startsWith('•')){AI.setKey(v);toast('Key saved');closeSheet();render()}else toast('Paste your API key first.')}
   else if(a==='delkey'){AI.setKey('');toast('Key removed');closeSheet();render()}
   else if(a==='export')exportBackup().catch(()=>toast('Could not make a backup.'));
@@ -671,6 +673,21 @@ document.addEventListener('pointerup',e=>{
 $('#restore').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)importBackup(f)});
 $('#file').addEventListener('change',e=>{queue=[...e.target.files].slice(0,12);e.target.value='';if(queue.length)nextInQueue()});
 
+/* ---------- version and updates ---------- */
+const APP_VERSION=8;
+$('#ver').textContent='v'+APP_VERSION;
+// Ask the website which version is live; if it's newer than this copy, offer a one-tap update.
+async function checkUpdate(){
+  if(!location.protocol.startsWith('http'))return;
+  try{const v=(await (await fetch('version.json',{cache:'no-store'})).json()).version;
+    if(v>APP_VERSION&&S.update!==v){S.update=v;render();navigator.serviceWorker&&navigator.serviceWorker.getRegistration().then(r=>r&&r.update()).catch(()=>{})}}catch(e){}
+}
+async function applyUpdate(){
+  try{const r=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(r)await r.update();
+    if(window.caches)for(const k of await caches.keys())await caches.delete(k)}catch(e){}
+  location.reload();
+}
+
 /* ---------- start ---------- */
 render();
 (async()=>{
@@ -681,7 +698,13 @@ render();
   S.installHint=!standalone&&/iPhone|iPad|iPod/.test(navigator.userAgent)&&!seen;
   render();
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
-  if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  if('serviceWorker' in navigator&&location.protocol.startsWith('http')){
+    const had=!!navigator.serviceWorker.controller;let reloaded=false;
+    // a newer offline worker took over: reload once so the new version shows right away
+    navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!reloaded){reloaded=true;location.reload()}});
+    navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{});
+  }
+  checkUpdate();document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkUpdate()});
 })();
 }
 </script>
