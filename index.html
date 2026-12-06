@@ -291,45 +291,145 @@ function ruleLooks(occ){
 }
 
 /* ---------- background removal ---------- */
-const cd=(d,i,j)=>{const r=d[i]-d[j],g=d[i+1]-d[j+1],b=d[i+2]-d[j+2];return Math.sqrt(2*r*r+4*g*g+3*b*b)/3};
-const cdc=(d,i,c)=>{const r=d[i]-c[0],g=d[i+1]-c[1],b=d[i+2]-c[2];return Math.sqrt(2*r*r+4*g*g+3*b*b)/3};
-function autoMask(img,tol,box){
-  const {width:W,height:H,data:d}=img,N=W*H,bg=new Uint8Array(N),q=new Int32Array(N);let qh=0,qt=0;
+// Colours are compared in a light/colour split (YUV) after a light blur, with brightness counting for less,
+// so the soft shadows of creases in a sheet look like the same sheet instead of a new object.
+function feats(img){
+  const {width:W,height:H,data:d}=img,N=W*H,Y=new Float32Array(N),U=new Float32Array(N),V=new Float32Array(N);
+  for(let p=0;p<N;p++){const r=d[p*4],g=d[p*4+1],b=d[p*4+2];Y[p]=.299*r+.587*g+.114*b;U[p]=-.169*r-.331*g+.5*b;V[p]=.5*r-.419*g-.081*b}
+  const blur=(A,R)=>{const T=new Float32Array(N),O=new Float32Array(N);
+    for(let y=0;y<H;y++){let s=0;const o=y*W;for(let x=-R;x<=R;x++)s+=A[o+Math.min(W-1,Math.max(0,x))];for(let x=0;x<W;x++){T[o+x]=s/(2*R+1);s+=A[o+Math.min(W-1,x+R+1)]-A[o+Math.max(0,x-R)]}}
+    for(let x=0;x<W;x++){let s=0;for(let y=-R;y<=R;y++)s+=T[Math.min(H-1,Math.max(0,y))*W+x];for(let y=0;y<H;y++){O[y*W+x]=s/(2*R+1);s+=T[Math.min(H-1,y+R+1)*W+x]-T[Math.max(0,y-R)*W+x]}}
+    return O};
+  const R=Math.max(1,Math.round(Math.max(W,H)/320));
+  return {W,H,N,Y:blur(Y,R),U:blur(U,R),V:blur(V,R),Y0:Y,U0:U,V0:V};
+}
+const KY=1,KC=2;
+// edge test uses the sharp (unblurred) photo so the fill can't creep over a garment's edge
+const fd=(F,i,j)=>{const y=(F.Y0[i]-F.Y0[j])*KY,u=(F.U0[i]-F.U0[j])*KC,v=(F.V0[i]-F.V0[j])*KC;return Math.sqrt(y*y+u*u+v*v)};
+const fdc=(F,i,c)=>{const y=(F.Y[i]-c[0])*KY,u=(F.U[i]-c[1])*KC,v=(F.V[i]-c[2])*KC;return Math.sqrt(y*y+u*u+v*v)};
+const nb=(p,W,H)=>{const x=p%W,y=(p-x)/W;return [x>0?p-1:-1,x<W-1?p+1:-1,y>0?p-W:-1,y<H-1?p+W:-1]};
+function largest(bg,W,H,minFrac){
+  const N=W*H,lab=new Int32Array(N),q=new Int32Array(N);let best=0,bestN=0,L=0;
+  for(let s=0;s<N;s++){if(bg[s]||lab[s])continue;L++;let n=0,qh=0,qt=0;q[qt++]=s;lab[s]=L;
+    while(qh<qt){const p=q[qh++];n++;for(const m of nb(p,W,H))if(m>=0&&!bg[m]&&!lab[m]){lab[m]=L;q[qt++]=m}}
+    if(n>bestN){bestN=n;best=L}}
+  if(bestN<N*minFrac)return 0;
+  for(let p=0;p<N;p++)if(!bg[p]&&lab[p]!==best)bg[p]=1;
+  return bestN;
+}
+function fillHoles(bg,W,H,maxFrac){ // background pockets fully inside the garment and small: fill them
+  const N=W*H,seen=new Uint8Array(N),q=new Int32Array(N),lim=N*maxFrac;
+  for(let s=0;s<N;s++){if(!bg[s]||seen[s])continue;let qh=0,qt=0,edge=false;q[qt++]=s;seen[s]=1;
+    while(qh<qt){const p=q[qh++],x=p%W,y=(p-x)/W;if(x===0||y===0||x===W-1||y===H-1)edge=true;for(const m of nb(p,W,H))if(m>=0&&bg[m]&&!seen[m]){seen[m]=1;q[qt++]=m}}
+    if(!edge&&qt<lim)for(let i=0;i<qt;i++)bg[q[i]]=0}
+}
+function majority(bg,W,H,R){ // smooths ragged edges and drops thin crease lines
+  const I=new Int32Array((W+1)*(H+1));
+  for(let y=0;y<H;y++){let s=0;for(let x=0;x<W;x++){s+=bg[y*W+x];I[(y+1)*(W+1)+x+1]=I[y*(W+1)+x+1]+s}}
+  const o=new Uint8Array(W*H);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const a=Math.max(0,x-R),b=Math.max(0,y-R),c=Math.min(W,x+R+1),e=Math.min(H,y+R+1);
+    const s=I[e*(W+1)+c]-I[b*(W+1)+c]-I[e*(W+1)+a]+I[b*(W+1)+a];o[y*W+x]=s*2>(c-a)*(e-b)?1:0}
+  return o;
+}
+function boxSum(m,W,H){const I=new Int32Array((W+1)*(H+1));for(let y=0;y<H;y++){let s=0;for(let x=0;x<W;x++){s+=m[y*W+x];I[(y+1)*(W+1)+x+1]=I[y*(W+1)+x+1]+s}}
+  return (x,y,R)=>{const a=Math.max(0,x-R),b=Math.max(0,y-R),c=Math.min(W,x+R+1),e=Math.min(H,y+R+1);return [I[e*(W+1)+c]-I[b*(W+1)+c]-I[e*(W+1)+a]+I[b*(W+1)+a],(c-a)*(e-b)]}}
+// Trim thin strands (crease lines, fold shadows) stuck to the garment's outline, keep its real shape.
+function openFg(bg,W,H,R){
+  const N=W*H,fg=new Uint8Array(N);for(let p=0;p<N;p++)fg[p]=bg[p]?0:1;
+  let S=boxSum(fg,W,H);const er=new Uint8Array(N);for(let y=0;y<H;y++)for(let x=0;x<W;x++){const [s,a]=S(x,y,R);er[y*W+x]=s===a?1:0}
+  S=boxSum(er,W,H);for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=y*W+x;if(!bg[p]&&S(x,y,R)[0]===0)bg[p]=1}
+}
+// Light clothes on a light, creased sheet can fool a single setting: the fill can eat into the garment.
+// Use the strongest setting unless it kept far less garment than a gentler one (a sign it ate part of it).
+// With exact=true (the slider) stick to that setting, only backing off if the garment vanished.
+function autoMask(img,tol,box,F,exact){
+  F=F||feats(img);const area=m=>{let f=0;for(let p=0;p<F.N;p++)f+=m[p]?0:1;return f/F.N},ok=a=>a>.03&&a<.92;
+  const ks=[1,.65,.4],ms=[],as=[];
+  for(let i=0;i<ks.length;i++){ms[i]=autoMask1(img,tol*ks[i],box,F);as[i]=area(ms[i]);if(exact&&ok(as[i]))return ms[i]}
+  for(let i=0;i<ks.length;i++){if(!ok(as[i]))continue;const next=as.slice(i+1).find(ok);if(next===undefined||as[i]>=next*.7)return ms[i]}
+  return ms[0];
+}
+function autoMask1(img,tol,box,F){
+  F=F||feats(img);const {W,H,N}=F,bg=new Uint8Array(N),sure=new Uint8Array(N),q=new Int32Array(N);let qh=0,qt=0;
   let x0=0,y0=0,x1=W-1,y1=H-1;
   if(box){const m=.03;x0=Math.max(0,Math.floor((box[0]-m)*W));y0=Math.max(0,Math.floor((box[1]-m)*H));x1=Math.min(W-1,Math.ceil((box[2]+m)*W));y1=Math.min(H-1,Math.ceil((box[3]+m)*H));
-    for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(x<x0||x>x1||y<y0||y>y1)bg[y*W+x]=1}
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(x<x0||x>x1||y<y0||y>y1){bg[y*W+x]=1;sure[y*W+x]=1}}
   const seeds=[];for(let x=x0;x<=x1;x++){seeds.push(y0*W+x,y1*W+x)}for(let y=y0;y<=y1;y++){seeds.push(y*W+x0,y*W+x1)}
   // palette of edge colours (small k-means)
-  const smp=seeds.filter((_,i)=>i%Math.max(1,Math.floor(seeds.length/600))===0);
-  let C=[0,.25,.5,.75].map(f=>{const p=smp[Math.floor(f*smp.length)]*4;return [d[p],d[p+1],d[p+2]]});
-  for(let it=0;it<6;it++){const acc=C.map(()=>[0,0,0,0]);for(const s of smp){const p=s*4;let bi=0,bd=1e9;C.forEach((c,k)=>{const v=cdc(d,p,c);if(v<bd){bd=v;bi=k}});const a=acc[bi];a[0]+=d[p];a[1]+=d[p+1];a[2]+=d[p+2];a[3]++}C=C.map((c,k)=>acc[k][3]?[acc[k][0]/acc[k][3],acc[k][1]/acc[k][3],acc[k][2]/acc[k][3]]:c)}
-  const pd=p=>{let m=1e9;for(const c of C){const v=cdc(d,p,c);if(v<m)m=v}return m};
-  for(const s of seeds)if(!bg[s]&&pd(s*4)<tol*1.6){bg[s]=1;q[qt++]=s}
-  const step=Math.max(6,tol*.32);
-  while(qh<qt){const p=q[qh++],x=p%W,y=(p-x)/W;
-    for(const n of [x>0?p-1:-1,x<W-1?p+1:-1,y>0?p-W:-1,y<H-1?p+W:-1]){if(n<0||bg[n])continue;const pdn=pd(n*4);
-      if(pdn<tol||(cd(d,n*4,p*4)<step&&pdn<tol*2.4)){bg[n]=1;q[qt++]=n}}}
-  // keep the largest garment region
-  const lab=new Int32Array(N);let best=0,bestN=0,L=0;
-  for(let s=0;s<N;s++){if(bg[s]||lab[s])continue;L++;let n=0;qh=qt=0;q[qt++]=s;lab[s]=L;
-    while(qh<qt){const p=q[qh++],x=p%W,y=(p-x)/W;n++;for(const m of [x>0?p-1:-1,x<W-1?p+1:-1,y>0?p-W:-1,y<H-1?p+W:-1])if(m>=0&&!bg[m]&&!lab[m]){lab[m]=L;q[qt++]=m}}
-    if(n>bestN){bestN=n;best=L}}
-  if(bestN>N*.01)for(let p=0;p<N;p++)if(!bg[p]&&lab[p]!==best)bg[p]=1;
-  if(bestN<N*.01)bg.fill(0);
-  return bg;
+  const smp=seeds.filter((_,i)=>i%Math.max(1,Math.floor(seeds.length/800))===0);
+  let C=[0,.2,.4,.6,.8].map(f=>{const p=smp[Math.floor(f*smp.length)];return [F.Y[p],F.U[p],F.V[p]]});
+  for(let it=0;it<6;it++){const acc=C.map(()=>[0,0,0,0]);for(const s of smp){let bi=0,bd=1e9;C.forEach((c,k)=>{const v=fdc(F,s,c);if(v<bd){bd=v;bi=k}});const a=acc[bi];a[0]+=F.Y[s];a[1]+=F.U[s];a[2]+=F.V[s];a[3]++}C=C.map((c,k)=>acc[k][3]?[acc[k][0]/acc[k][3],acc[k][1]/acc[k][3],acc[k][2]/acc[k][3]]:c)}
+  const pd=p=>{let m=1e9;for(const c of C){const v=fdc(F,p,c);if(v<m)m=v}return m};
+  for(const s of seeds)if(!bg[s]&&pd(s)<tol*1.6){bg[s]=1;q[qt++]=s}
+  const step=Math.max(5,tol*.3);
+  while(qh<qt){const p=q[qh++];
+    for(const n of nb(p,W,H)){if(n<0||bg[n])continue;const pdn=pd(n);
+      const e=fd(F,n,p);if((pdn<tol&&e<tol*1.2)||(e<step&&pdn<tol*2.4)){bg[n]=1;q[qt++]=n}}}
+  const OR=Math.max(2,Math.round(Math.max(W,H)/200));
+  if(!largest(bg,W,H,.01)){bg.fill(0);return bg}
+  openFg(bg,W,H,OR);largest(bg,W,H,.01);
+  // second pass: learn the background's and the garment's colours, then re-sort every pixel by which it looks more like
+  const QY=4,QC=20,bin=p=>{const y=Math.min(QY-1,F.Y[p]*QY/256|0),u=Math.min(QC-1,Math.max(0,(F.U[p]+128)*QC/256|0)),v=Math.min(QC-1,Math.max(0,(F.V[p]+128)*QC/256|0));return (y*QC+u)*QC+v};
+  const B=QY*QC*QC,hb=new Float32Array(B),hf=new Float32Array(B);let nB=0,nF=0;
+  for(let p=0;p<N;p++){if(bg[p]){hb[bin(p)]++;nB++}else{hf[bin(p)]++;nF++}}
+  const r=new Uint8Array(N),k=1.4;
+  for(let p=0;p<N;p++){if(sure[p]){r[p]=1;continue}const b=bin(p),pb=(hb[b]+.5)/nB,pf=(hf[b]+.5)/nF;r[p]=pb>pf*k?1:0}
+  let m=majority(r,W,H,Math.max(2,Math.round(Math.max(W,H)/160)));
+  for(let p=0;p<N;p++)if(sure[p])m[p]=1;
+  openFg(m,W,H,OR);
+  const fg0=N-nB,n2=largest(m,W,H,.01);
+  if(!n2||n2<fg0*.6||n2>fg0*1.4){fillHoles(bg,W,H,.004);return bg} // refinement disagrees too much: keep the first pass
+  fillHoles(m,W,H,.004);
+  return m;
 }
-function tapErase(img,bg,sx,sy,tol){
-  const {width:W,height:H,data:d}=img,s=sy*W+sx;if(bg[s])return false;
-  const q=new Int32Array(W*H);let qh=0,qt=0;bg[s]=1;q[qt++]=s;const c=[d[s*4],d[s*4+1],d[s*4+2]];
-  while(qh<qt){const p=q[qh++],x=p%W,y=(p-x)/W;for(const n of [x>0?p-1:-1,x<W-1?p+1:-1,y>0?p-W:-1,y<H-1?p+W:-1])if(n>=0&&!bg[n]&&cdc(d,n*4,c)<tol){bg[n]=1;q[qt++]=n}}
+// Tap to erase (or restore) a patch that looks like the tapped spot.
+function tapFill(F,bg,sx,sy,tol,to){
+  const {W,H}=F,s=sy*W+sx;if(bg[s]===to)return false;
+  const q=new Int32Array(W*H);let qh=0,qt=0;bg[s]=to;q[qt++]=s;const c=[F.Y[s],F.U[s],F.V[s]];
+  while(qh<qt){const p=q[qh++];for(const n of nb(p,W,H))if(n>=0&&bg[n]!==to&&fdc(F,n,c)<tol){bg[n]=to;q[qt++]=n}}
   return true;
 }
-function composite(img,bg,useMask){
-  const {width:W,height:H}=img,out=new ImageData(new Uint8ClampedArray(img.data),W,H);
+/* ---------- automatic clean-up ---------- */
+// White balance from the background, gentle levels and saturation on the garment, and an edge-keeping smooth
+// that softens small creases and fabric noise.
+function cleanUp(img,bg){
+  const {width:W,height:H,data:d}=img,N=W*H,o=new Uint8ClampedArray(d.length);
+  let br=0,bgc=0,bb=0,nb2=0;for(let p=0;p<N;p+=3)if(bg[p]){br+=d[p*4];bgc+=d[p*4+1];bb+=d[p*4+2];nb2++}
+  let gr=1,gg=1,gb=1;
+  if(nb2>N/30){br/=nb2;bgc/=nb2;bb/=nb2;const mx=Math.max(br,bgc,bb),mn=Math.min(br,bgc,bb),avg=(br+bgc+bb)/3;
+    if(avg>50&&(mx-mn)/mx<.22){const cl=v=>Math.min(1.08,Math.max(.94,v));gr=cl(avg/br);gg=cl(avg/bgc);gb=cl(avg/bb)}}
+  // levels from the garment's own brightness range
+  const hist=new Uint32Array(256);let nf=0;
+  for(let p=0;p<N;p++)if(!bg[p]){hist[Math.min(255,(.299*d[p*4]*gr+.587*d[p*4+1]*gg+.114*d[p*4+2]*gb)|0)]++;nf++}
+  let lo=0,hi=255;if(nf>200){let c=0;for(lo=0;lo<255&&(c+=hist[lo])<nf*.01;lo++);c=0;for(hi=255;hi>0&&(c+=hist[hi])<nf*.01;hi--);}
+  // gentle: lift the brightest part a little, deepen the darkest a little, never more than 20% contrast
+  const tlo=lo*.85,thi=Math.min(255,hi+(255-hi)*.25),sc=hi>lo+20?Math.min(1.2,(thi-tlo)/(hi-lo)):1,of=hi>lo+20?tlo-lo*sc:0;
+  for(let p=0;p<N;p++){let r=d[p*4]*gr*sc+of,g=d[p*4+1]*gg*sc+of,b=d[p*4+2]*gb*sc+of;const y=.299*r+.587*g+.114*b,s=1.05;
+    o[p*4]=y+(r-y)*s;o[p*4+1]=y+(g-y)*s;o[p*4+2]=y+(b-y)*s;o[p*4+3]=255}
+  // wrinkle softening: shrink soft light/dark ripples in the fabric (creases), keep strong detail (prints, seams, edges)
+  const Y=new Float32Array(N),M=new Float32Array(N);for(let p=0;p<N;p++){if(bg[p])continue;Y[p]=.299*o[p*4]+.587*o[p*4+1]+.114*o[p*4+2];M[p]=1}
+  const RB=Math.max(3,Math.round(Math.max(W,H)/90)),box=A=>{const T=new Float32Array(N),O=new Float32Array(N);
+    for(let y=0;y<H;y++){let s=0;const r0=y*W;for(let x=0;x<Math.min(W,RB);x++)s+=A[r0+x];for(let x=0;x<W;x++){if(x+RB<W)s+=A[r0+x+RB];T[r0+x]=s;if(x-RB>=0)s-=A[r0+x-RB]}}
+    for(let x=0;x<W;x++){let s=0;for(let y=0;y<Math.min(H,RB);y++)s+=T[y*W+x];for(let y=0;y<H;y++){if(y+RB<H)s+=T[(y+RB)*W+x];O[y*W+x]=s;if(y-RB>=0)s-=T[(y-RB)*W+x]}}return O};
+  const SY=box(Y),SM=box(M),TH=30;
+  for(let p=0;p<N;p++){if(bg[p]||!SM[p])continue;const m=SY[p]/SM[p],dd=Y[p]-m,ad=Math.abs(dd);
+    const nd=ad<TH?dd*.2:dd-Math.sign(dd)*TH*.8,ch=nd-dd;o[p*4]+=ch;o[p*4+1]+=ch;o[p*4+2]+=ch}
+  // light edge-keeping smooth (bilateral, radius 2) for fabric noise
+  const R=2,src=new Uint8ClampedArray(o),sr=2*18*18,ss=2*2*2;const wsp=[];for(let j=-R;j<=R;j++)for(let i=-R;i<=R;i++)wsp.push(Math.exp(-(i*i+j*j)/ss));
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=y*W+x;if(bg[p])continue;const P=p*4;let a=0,r=0,g=0,b=0,k=0;
+    for(let j=-R;j<=R;j++){const yy=y+j;for(let i=-R;i<=R;i++,k++){const xx=x+i;if(yy<0||xx<0||yy>=H||xx>=W)continue;const Q=(yy*W+xx)*4;
+      const dr=src[Q]-src[P],dg=src[Q+1]-src[P+1],db=src[Q+2]-src[P+2],w=wsp[k]*Math.exp(-(dr*dr+dg*dg+db*db)/(3*sr));a+=w;r+=src[Q]*w;g+=src[Q+1]*w;b+=src[Q+2]*w}}
+    o[P]=r/a;o[P+1]=g/a;o[P+2]=b/a}
+  return new ImageData(o,W,H);
+}
+// Final image: chosen pixels with a soft 1px edge, cropped to the garment.
+function composite(src,bg,useMask){
+  const {width:W,height:H}=src,out=new ImageData(new Uint8ClampedArray(src.data),W,H),N=W*H,fg=new Uint8Array(N);
+  for(let p=0;p<N;p++)fg[p]=useMask&&bg[p]?0:1;const S=boxSum(fg,W,H);
   let bx0=W,by0=H,bx1=0,by1=0;
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=y*W+x;
-    if(useMask&&bg[p]){out.data[p*4+3]=0;continue}
-    if(useMask&&((x>0&&bg[p-1])||(x<W-1&&bg[p+1])||(y>0&&bg[p-W])||(y<H-1&&bg[p+W])))out.data[p*4+3]=150;
+    if(!fg[p]){out.data[p*4+3]=0;continue}
+    if(useMask){const [c,a]=S(x,y,1);if(c<a)out.data[p*4+3]=Math.round(255*c/a)}
     if(x<bx0)bx0=x;if(x>bx1)bx1=x;if(y<by0)by0=y;if(y>by1)by1=y}
   if(bx1<bx0){bx0=0;by0=0;bx1=W-1;by1=H-1}
   const pad=Math.round(Math.max(bx1-bx0,by1-by0)*.04);bx0=Math.max(0,bx0-pad);by0=Math.max(0,by0-pad);bx1=Math.min(W-1,bx1+pad);by1=Math.min(H-1,by1+pad);
@@ -360,13 +460,13 @@ async function nextInQueue(){
   const file=queue.shift();if(!file){closeSheet();return}
   let im;try{im=await loadImg(file)}catch(e){toast(e.message);return nextInQueue()}
   const work=fitCanvas(im,640);const img=work.getContext('2d').getImageData(0,0,work.width,work.height);URL.revokeObjectURL(im.src);
-  E={file,work,img,tol:30,box:null,touched:false,useMask:true,undo:[],it:{id:uid('i-'),kind:'item',cat:'Tops',formality:3,warmth:2,colors:[],tags:[],pattern:'solid',worn:0},aiBusy:!!AI.key(),left:queue.length};
-  E.bg=autoMask(img,E.tol,null);
+  E={file,work,img,F:feats(img),clean:null,enh:cleanPref(),tapMode:0,tol:30,box:null,touched:false,useMask:true,undo:[],it:{id:uid('i-'),kind:'item',cat:'Tops',formality:3,warmth:2,colors:[],tags:[],pattern:'solid',worn:0},aiBusy:!!AI.key(),left:queue.length};
+  E.bg=autoMask(img,E.tol,null,E.F);
   openSheet(`<div class="ptop"><h2>New piece${E.left?` <small class="stat">(${E.left} more after this)</small>`:''}</h2><button class="x" data-act="close" aria-label="Close">×</button></div>
   <div class="stage check" id="stage"><canvas id="cv"></canvas><div class="busy" id="aib" ${E.aiBusy?'':'hidden'}><span class="spin"></span>Claude is reading the photo…</div></div>
-  <p class="note">Tap any leftover background to erase it.</p>
+  <p class="note" id="tapnote">Tap any leftover background to erase it.</p>
   <div class="lbl">Background removal strength</div><input type="range" id="tol" min="8" max="70" value="${E.tol}">
-  <div class="row"><button class="btn small ghost" data-act="rotate" aria-label="Rotate 90 degrees clockwise">↻ Rotate</button><button class="btn small ghost" data-act="undo">Undo</button><button class="btn small ghost" data-act="redo-auto">Redo auto-cut</button><button class="btn small ghost" data-act="orig" aria-pressed="false">Keep original photo</button></div>
+  <div class="row"><button class="btn small ghost" data-act="tapmode" aria-pressed="false">Tap to: Erase</button><button class="btn small ghost" data-act="enh" aria-pressed="${E.enh}">Auto clean-up: ${E.enh?'On':'Off'}</button><button class="btn small ghost" data-act="rotate" aria-label="Rotate 90 degrees clockwise">↻ Rotate</button><button class="btn small ghost" data-act="undo">Undo</button><button class="btn small ghost" data-act="redo-auto">Redo auto-cut</button><button class="btn small ghost" data-act="orig" aria-pressed="false">Keep original photo</button></div>
   <div id="flds">${fields(E.it)}</div>
   <button class="btn pink wide" style="margin-top:20px" data-act="savenew">Save to closet</button>`);
   drawEditor();
@@ -378,13 +478,16 @@ const rotBox=b=>b&&[1-b[3],b[0],1-b[1],b[2]];
 function rotateEditor(){
   if(!E)return;const {width:W,height:H}=E.img;
   const c=document.createElement('canvas');c.width=H;c.height=W;const g=c.getContext('2d');g.translate(H,0);g.rotate(Math.PI/2);g.drawImage(E.work,0,0);
-  E.work=c;E.img=g.getImageData(0,0,H,W);
+  E.work=c;E.img=g.getImageData(0,0,H,W);E.F=feats(E.img);E.clean=null;
   E.bg=rotMask(E.bg,W,H);E.undo=E.undo.map(m=>rotMask(m,W,H));E.box=rotBox(E.box);E.rot=(E.rot||0)+1;
   drawEditor();
 }
+const cleanPref=()=>{try{return localStorage.getItem('closet-clean')!=='0'}catch(e){return true}};
+function edSrc(){if(!E.enh)return E.img;if(!E.clean)E.clean=cleanUp(E.img,E.bg);return E.clean}
+function reMask(exact){E.undo.push(E.bg);E.bg=autoMask(E.img,E.tol,E.box,E.F,exact);E.clean=null;drawEditor()}
 function drawEditor(){
   const cv=$('#cv');if(!cv||!E)return;const {width:W,height:H}=E.img;cv.width=W;cv.height=H;
-  const out=new ImageData(new Uint8ClampedArray(E.img.data),W,H);
+  const out=new ImageData(new Uint8ClampedArray(edSrc().data),W,H);
   if(E.useMask)for(let p=0;p<W*H;p++)if(E.bg[p])out.data[p*4+3]=0;
   cv.getContext('2d').putImageData(out,0,0);
 }
@@ -399,14 +502,14 @@ async function analyze(ed){
     $('#flds').innerHTML=fields(it);
     let b=Array.isArray(r.box)?r.box.map(Number):null;
     for(let k=rot0;k<(E.rot||0)&&b;k++)b=rotBox(b);
-    if(b&&b.length===4&&b.every(v=>v>=0&&v<=1)&&b[2]>b[0]&&b[3]>b[1]&&!E.touched){E.box=b;E.bg=autoMask(E.img,E.tol,b);drawEditor()}
+    if(b&&b.length===4&&b.every(v=>v>=0&&v<=1)&&b[2]>b[0]&&b[3]>b[1]&&!E.touched){E.box=b;E.bg=autoMask(E.img,E.tol,b,E.F);E.clean=null;drawEditor()}
   }catch(e){if(E===ed)toast(aiErr(e)+' Fill in the details below.',4000)}
   finally{if(E===ed){E.aiBusy=false;const a=$('#aib');a&&(a.hidden=true)}}
 }
 async function saveNew(){
   if(!E)return;const ed=E;ed.it=readFields(ed.it);const btn=document.querySelector('[data-act=savenew]');btn.disabled=true;btn.innerHTML='<span class="spin"></span>Saving…';
   try{
-    const out=composite(ed.img,ed.bg,ed.useMask);
+    const out=composite(ed.enh?(ed.clean||cleanUp(ed.img,ed.bg)):ed.img,ed.bg,ed.useMask);
     if(!ed.it.hex){const c=out.getContext('2d').getImageData(0,0,out.width,out.height).data;let r=0,g=0,b=0,n=0;for(let i=0;i<c.length;i+=16)if(c[i+3]>200){r+=c[i];g+=c[i+1];b+=c[i+2];n++}ed.it.hex=n?'#'+[r,g,b].map(v=>Math.round(v/n).toString(16).padStart(2,'0')).join(''):'#999999'}
     const blob=await toBlob(fitCanvas(out,800),ed.useMask?'image/png':'image/jpeg',.85);await IDB.put('imgs',blob,ed.it.id);ed.it.img=URL.createObjectURL(blob);
     ed.it.added=Date.now();S.demo=false;await put(ed.it);toast(`${ed.it.name} added`);
@@ -457,9 +560,11 @@ document.addEventListener('click',e=>{
   else if(a==='export')exportBackup().catch(()=>toast('Could not make a backup.'));
   else if(a==='import')$('#restore').click();
   else if(a==='hidehint'){S.installHint=false;try{localStorage.setItem('closet-hint','1')}catch(e){}render()}
-  else if(a==='undo'&&E){if(E.undo.length){E.bg=E.undo.pop();drawEditor()}}
+  else if(a==='undo'&&E){if(E.undo.length){E.bg=E.undo.pop();E.clean=null;drawEditor()}}
   else if(a==='rotate'&&E)rotateEditor();
-  else if(a==='redo-auto'&&E){E.undo.push(E.bg);E.bg=autoMask(E.img,E.tol,E.box);drawEditor()}
+  else if(a==='redo-auto'&&E)reMask();
+  else if(a==='tapmode'&&E){E.tapMode=E.tapMode?0:1;t.setAttribute('aria-pressed',!!E.tapMode);t.textContent='Tap to: '+(E.tapMode?'Restore':'Erase');$('#tapnote').textContent=E.tapMode?'Tap any part of the garment that was cut away to bring it back.':'Tap any leftover background to erase it.'}
+  else if(a==='enh'&&E){E.enh=!E.enh;try{localStorage.setItem('closet-clean',E.enh?'1':'0')}catch(e){}t.setAttribute('aria-pressed',E.enh);t.textContent='Auto clean-up: '+(E.enh?'On':'Off');drawEditor()}
   else if(a==='orig'&&E){E.useMask=!E.useMask;t.setAttribute('aria-pressed',!E.useMask);t.textContent=E.useMask?'Keep original photo':'Use cut-out';$('#stage').classList.toggle('check',E.useMask);drawEditor()}
   else if(a==='savenew')saveNew();
   else if(a==='saveedit'){const it=byId(k);if(it){put(readFields(it));closeSheet();toast('Saved')}}
@@ -472,12 +577,12 @@ document.addEventListener('input',e=>{
   if(e.target.id==='f-form')$('#f-fl').textContent=['Gym','Casual','Smart casual','Business','Formal'][e.target.value-1];
   if(e.target.id==='custom')S.custom=e.target.value;
 });
-document.addEventListener('change',e=>{if(e.target.id==='tol'&&E){E.tol=+e.target.value;E.undo.push(E.bg);E.bg=autoMask(E.img,E.tol,E.box);E.touched=true;drawEditor()}});
+document.addEventListener('change',e=>{if(e.target.id==='tol'&&E){E.tol=+e.target.value;E.touched=true;reMask(true)}});
 document.addEventListener('pointerup',e=>{
   if(e.target.id!=='cv'||!E||!E.useMask)return;const r=e.target.getBoundingClientRect();
   const x=Math.floor((e.clientX-r.left)/r.width*E.img.width),y=Math.floor((e.clientY-r.top)/r.height*E.img.height);
   if(x<0||y<0||x>=E.img.width||y>=E.img.height)return;const prev=E.bg.slice();
-  if(tapErase(E.img,E.bg,x,y,Math.max(10,E.tol*.8))){E.undo.push(prev);E.touched=true;drawEditor()}
+  if(tapFill(E.F,E.bg,x,y,Math.max(10,E.tol*.8),E.tapMode?0:1)){E.undo.push(prev);E.touched=true;E.clean=null;drawEditor()}
 });
 $('#restore').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)importBackup(f)});
 $('#file').addEventListener('change',e=>{queue=[...e.target.files].slice(0,12);e.target.value='';if(queue.length)nextInQueue()});
