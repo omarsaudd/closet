@@ -366,11 +366,21 @@ async function nextInQueue(){
   <div class="stage check" id="stage"><canvas id="cv"></canvas><div class="busy" id="aib" ${E.aiBusy?'':'hidden'}><span class="spin"></span>Claude is reading the photo…</div></div>
   <p class="note">Tap any leftover background to erase it.</p>
   <div class="lbl">Background removal strength</div><input type="range" id="tol" min="8" max="70" value="${E.tol}">
-  <div class="row"><button class="btn small ghost" data-act="undo">Undo</button><button class="btn small ghost" data-act="redo-auto">Redo auto-cut</button><button class="btn small ghost" data-act="orig" aria-pressed="false">Keep original photo</button></div>
+  <div class="row"><button class="btn small ghost" data-act="rotate" aria-label="Rotate 90 degrees clockwise">↻ Rotate</button><button class="btn small ghost" data-act="undo">Undo</button><button class="btn small ghost" data-act="redo-auto">Redo auto-cut</button><button class="btn small ghost" data-act="orig" aria-pressed="false">Keep original photo</button></div>
   <div id="flds">${fields(E.it)}</div>
   <button class="btn pink wide" style="margin-top:20px" data-act="savenew">Save to closet</button>`);
   drawEditor();
   if(E.aiBusy)analyze(E);
+}
+// Turn the photo a quarter turn clockwise, keeping the cut-out and its undo steps lined up.
+const rotMask=(m,W,H)=>{const o=new Uint8Array(W*H);for(let y=0;y<H;y++)for(let x=0;x<W;x++)o[x*H+(H-1-y)]=m[y*W+x];return o};
+const rotBox=b=>b&&[1-b[3],b[0],1-b[1],b[2]];
+function rotateEditor(){
+  if(!E)return;const {width:W,height:H}=E.img;
+  const c=document.createElement('canvas');c.width=H;c.height=W;const g=c.getContext('2d');g.translate(H,0);g.rotate(Math.PI/2);g.drawImage(E.work,0,0);
+  E.work=c;E.img=g.getImageData(0,0,H,W);
+  E.bg=rotMask(E.bg,W,H);E.undo=E.undo.map(m=>rotMask(m,W,H));E.box=rotBox(E.box);E.rot=(E.rot||0)+1;
+  drawEditor();
 }
 function drawEditor(){
   const cv=$('#cv');if(!cv||!E)return;const {width:W,height:H}=E.img;cv.width=W;cv.height=H;
@@ -379,6 +389,7 @@ function drawEditor(){
   cv.getContext('2d').putImageData(out,0,0);
 }
 async function analyze(ed){
+  const rot0=ed.rot||0;
   try{
     const blob=await toBlob(fitCanvas(ed.work,512),'image/jpeg',.82);
     const r=await askJSON([{type:'image',source:{type:'base64',media_type:'image/jpeg',data:await b64(blob)}},{type:'text',text:`This photo shows one clothing item (it may be on a bed, floor, hanger or person). Describe it: name is short and descriptive, e.g. "Cream cable-knit sweater"; category is one of ${CATS.join(', ')}; colors are 1-3 plain colour names; hex is the main colour as #rrggbb; pattern is solid, stripe, check, floral, print and so on; formality is 1-5 (1 gym, 2 casual, 3 smart casual, 4 business, 5 formal); warmth is 1-3 (1 light/summer, 2 mid, 3 warm/winter); tags are 2-4 style words; box is the garment's bounding box [x0,y0,x1,y1] as fractions 0-1 of the image width and height.`}],SCH_ITEM,'low');
@@ -386,7 +397,8 @@ async function analyze(ed){
     const it=E.it;if(CATS.includes(r.category))it.cat=r.category;it.name=String(r.name||'').slice(0,60);it.colors=(Array.isArray(r.colors)?r.colors:[]).map(String).slice(0,3);
     if(/^#[0-9a-f]{6}$/i.test(r.hex))it.hex=r.hex;it.pattern=String(r.pattern||'solid');it.formality=Math.min(5,Math.max(1,Math.round(+r.formality||3)));it.warmth=Math.min(3,Math.max(1,Math.round(+r.warmth||2)));it.tags=(Array.isArray(r.tags)?r.tags:[]).map(String).slice(0,4);
     $('#flds').innerHTML=fields(it);
-    const b=Array.isArray(r.box)?r.box.map(Number):null;
+    let b=Array.isArray(r.box)?r.box.map(Number):null;
+    for(let k=rot0;k<(E.rot||0)&&b;k++)b=rotBox(b);
     if(b&&b.length===4&&b.every(v=>v>=0&&v<=1)&&b[2]>b[0]&&b[3]>b[1]&&!E.touched){E.box=b;E.bg=autoMask(E.img,E.tol,b);drawEditor()}
   }catch(e){if(E===ed)toast(aiErr(e)+' Fill in the details below.',4000)}
   finally{if(E===ed){E.aiBusy=false;const a=$('#aib');a&&(a.hidden=true)}}
@@ -446,6 +458,7 @@ document.addEventListener('click',e=>{
   else if(a==='import')$('#restore').click();
   else if(a==='hidehint'){S.installHint=false;try{localStorage.setItem('closet-hint','1')}catch(e){}render()}
   else if(a==='undo'&&E){if(E.undo.length){E.bg=E.undo.pop();drawEditor()}}
+  else if(a==='rotate'&&E)rotateEditor();
   else if(a==='redo-auto'&&E){E.undo.push(E.bg);E.bg=autoMask(E.img,E.tol,E.box);drawEditor()}
   else if(a==='orig'&&E){E.useMask=!E.useMask;t.setAttribute('aria-pressed',!E.useMask);t.textContent=E.useMask?'Keep original photo':'Use cut-out';$('#stage').classList.toggle('check',E.useMask);drawEditor()}
   else if(a==='savenew')saveNew();

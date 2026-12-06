@@ -1,5 +1,5 @@
 // Offline support: keeps the app shell on the phone. Bump VERSION when files change.
-const VERSION = 'closet-v3';
+const VERSION = 'closet-v4';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './vendor/anthropic.mjs',
   './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png'];
 
