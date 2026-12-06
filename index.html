@@ -171,7 +171,7 @@ const AI={client:null,
   async get(){if(!this.key())return null;if(!this.client){const {default:Anthropic}=await import('./vendor/anthropic.mjs');this.client=new Anthropic({apiKey:this.key(),dangerouslyAllowBrowser:true})}return this.client}};
 async function askJSON(content,schema,effort){
   const c=await AI.get();if(!c)throw {code:'no_key'};
-  const r=await c.beta.messages.create({model:'claude-opus-5-5',max_tokens:16000,betas:['server-side-fallback-2026-07-01'],fallbacks:'default',
+  const r=await c.beta.messages.create({model:'claude-sonnet-5-5',max_tokens:16000,betas:['server-side-fallback-2026-07-01'],fallbacks:'default',
     output_config:{effort,format:{type:'json_schema',schema}},messages:[{role:'user',content}]});
   if(r.stop_reason==='refusal')throw {code:'refusal'};
   return JSON.parse(r.content.filter(b=>b.type==='text').map(b=>b.text).join(''));
