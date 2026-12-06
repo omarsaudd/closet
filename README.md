@@ -15,6 +15,6 @@ Everything is stored on your phone (IndexedDB). Nothing goes to this website. Us
 
 ## Files
 - `index.html`: the whole app
-- `sw.js`: offline support (bump `VERSION` after changing files)
+- `sw.js`: offline support. Each update bumps `VERSION` here and the `vN` label in the header of `index.html` together
 - `manifest.webmanifest`, `icons/`: home-screen install
 - `vendor/anthropic.mjs`: Anthropic TypeScript SDK 1.12.0, bundled for the browser
