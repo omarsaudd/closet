@@ -178,7 +178,7 @@ async function askJSON(content,schema,effort){
 }
 const aiErr=e=>e&&e.status===401?'Claude rejected your API key. Check it in Settings.':e&&e.status===429?'Claude is busy right now.':e&&/credit/i.test(e.message||'')?'Your Claude API account is out of credit.':'Couldn\'t reach Claude.';
 const b64=blob=>new Promise(res=>{const f=new FileReader();f.onload=()=>res(String(f.result).split(',')[1]);f.readAsDataURL(blob)});
-const SCH_ITEM={type:'object',additionalProperties:false,required:['name','category','colors','hex','pattern','formality','warmth','tags','box'],properties:{name:{type:'string'},category:{type:'string',enum:CATS},colors:{type:'array',items:{type:'string'}},hex:{type:'string'},pattern:{type:'string'},formality:{type:'integer'},warmth:{type:'integer'},tags:{type:'array',items:{type:'string'}},box:{type:'array',items:{type:'number'}}}};
+const SCH_ITEM={type:'object',additionalProperties:false,required:['name','category','colors','hex','pattern','formality','warmth','tags','description','box'],properties:{name:{type:'string'},description:{type:'string'},category:{type:'string',enum:CATS},colors:{type:'array',items:{type:'string'}},hex:{type:'string'},pattern:{type:'string'},formality:{type:'integer'},warmth:{type:'integer'},tags:{type:'array',items:{type:'string'}},box:{type:'array',items:{type:'number'}}}};
 const SCH_LOOKS={type:'object',additionalProperties:false,required:['looks','missing'],properties:{missing:{type:'string'},looks:{type:'array',items:{type:'object',additionalProperties:false,required:['title','items','why','tip'],properties:{title:{type:'string'},items:{type:'array',items:{type:'string'}},why:{type:'string'},tip:{type:'string'}}}}}};
 
 /* ---------- backup ---------- */
@@ -258,7 +258,7 @@ async function styleMe(){
   try{
     if(AI.key()){
       const today=Date.now();
-      const list=its.map(i=>({id:i.id,name:i.name,category:i.cat,colors:i.colors,pattern:i.pattern,formality:i.formality,warmth:WARM[(i.warmth||2)-1],style:i.tags,timesWorn:i.worn||0,daysSinceWorn:i.lastWorn?Math.round((today-i.lastWorn)/864e5):null}));
+      const list=its.map(i=>({id:i.id,name:i.name,category:i.cat,colors:i.colors,pattern:i.pattern,formality:i.formality,warmth:WARM[(i.warmth||2)-1],style:i.tags,description:i.desc||'',timesWorn:i.worn||0,daysSinceWorn:i.lastWorn?Math.round((today-i.lastWorn)/864e5):null}));
       const prompt=`You are a sharp, practical personal stylist. Build outfits ONLY from this wardrobe (JSON):\n${JSON.stringify(list)}\n\nOccasion: ${occ}\nWeather: ${S.weather}\n\nRules: each look is either a dress, or a top plus a bottom; add shoes when the wardrobe has suitable ones; add outerwear when the weather or dress code calls for it; add at most one accessory. Match the dress code of the occasion closely (formality 1 = gym, 5 = black tie). Use colour harmony: neutrals anchor, at most one bold colour or pattern focal point. Prefer pieces not worn recently. Give up to 3 clearly different looks, best first. If the wardrobe can't dress this occasion well, say so in "missing" and still give the closest options.\nFor each look: title is a 2-4 word name; items are wardrobe ids; why is one or two sentences on why it works for this occasion; tip is one short styling tip (tuck, roll, layer...). missing is the one piece that would most improve options for this occasion, or an empty string.`;
       const r=await askJSON(prompt,SCH_LOOKS,'medium');
       const looks=(r&&Array.isArray(r.looks)?r.looks:[]).map(l=>({id:uid('l-'),kind:'look',title:String(l.title||'Look'),items:(Array.isArray(l.items)?l.items:[]).map(String).filter(id=>byId(id)).filter((v,i,a)=>a.indexOf(v)===i),why:String(l.why||''),tip:String(l.tip||''),occasion:occ})).filter(l=>l.items.length>=2);
@@ -440,6 +440,73 @@ function loadImg(file){return new Promise((res,rej)=>{const u=URL.createObjectUR
 function fitCanvas(src,max){const k=Math.min(1,max/Math.max(src.width,src.height));const c=document.createElement('canvas');c.width=Math.round(src.width*k);c.height=Math.round(src.height*k);c.getContext('2d').drawImage(src,0,0,c.width,c.height);return c}
 const toBlob=(c,t,q)=>new Promise(r=>c.toBlob(r,t,q));
 
+/* ---------- on-phone guesses: type, colours, pattern, dress level, warmth, name, style, description ---------- */
+const NAMED=[['black',20,20,22],['charcoal',55,55,60],['grey',128,128,130],['light grey',192,192,192],['white',245,245,243],['cream',238,228,204],['beige',214,196,164],['camel',192,150,104],['tan',172,128,88],['brown',104,66,40],['khaki',168,158,112],['olive',98,104,52],['green',44,128,64],['forest green',30,74,48],['sage',150,168,140],['mint',172,222,192],['teal',0,120,124],['navy',26,36,72],['blue',40,82,170],['denim blue',72,100,140],['light blue',156,194,228],['purple',98,50,128],['lavender',192,172,222],['burgundy',108,26,42],['red',192,32,42],['pink',232,140,172],['blush',236,198,192],['orange',232,122,40],['rust',168,74,40],['mustard',206,166,42],['yellow',242,212,64]];
+const toLab=(r,g,b)=>{const f=v=>{v/=255;return v>.04045?((v+.055)/1.055)**2.4:v/12.92};const R=f(r),G=f(g),B=f(b);
+  const X=(R*.4124+G*.3576+B*.1805)/.95047,Y=R*.2126+G*.7152+B*.0722,Z=(R*.0193+G*.1192+B*.9505)/1.08883,h=t=>t>.008856?Math.cbrt(t):7.787*t+16/116;
+  return [116*h(Y)-16,500*(h(X)-h(Y)),200*(h(Y)-h(Z))]};
+const NAMED_LAB=NAMED.map(([n,r,g,b])=>[n,toLab(r,g,b)]);
+const labD=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+const colourName=(r,g,b)=>{const L=toLab(r,g,b);let bn='',bd=1e9;for(const [n,c] of NAMED_LAB){const d=labD(L,c);if(d<bd){bd=d;bn=n}}return bn};
+const NEUTRAL=new Set(['black','charcoal','grey','light grey','white','cream','beige','camel','tan','brown','khaki','navy','olive','denim blue']);
+const hex=c=>'#'+c.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
+function guessPiece(src,bg){
+  const {width:W,height:H,data:d}=src;let x0=W,y0=H,x1=-1,y1=-1,area=0;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(!bg[y*W+x]){area++;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+  if(area<200)return null;
+  const bw=x1-x0+1,bh=y1-y0+1,aspect=bh/bw,fill=area/(bw*bh);
+  // outline features: sleeves (wide shoulders vs body), leg gap, flared hem
+  const row=f=>Math.min(y1,y0+Math.floor(f*bh));
+  const rowW=f=>{const y=row(f);let n=0;for(let x=x0;x<=x1;x++)n+=bg[y*W+x]?0:1;return n/bw};
+  const runs=f=>{const y=row(f);let r=0,len=0;for(let x=x0;x<=x1+1;x++){const on=x<=x1&&!bg[y*W+x];if(on)len++;else{if(len>bw*.06)r++;len=0}}return r};
+  const avg=(a,b,fn)=>{let s=0,n=0;for(let f=a;f<=b+1e-9;f+=.02){s+=fn(f);n++}return s/n};
+  const sleeves=avg(.12,.3,rowW)/Math.max(.02,avg(.55,.8,rowW)),flare=avg(.8,.95,rowW)/Math.max(.02,avg(.15,.35,rowW));
+  let gap=0,gn=0;for(let f=.6;f<=.95;f+=.025){gn++;if(runs(f)>=2)gap++}gap/=gn;
+  let arms=0,an=0;for(let f=.3;f<=.62;f+=.02){an++;if(runs(f)>=3)arms++}arms/=an; // sleeves hanging beside the body
+  let top1=0,tn=0;for(let f=.04;f<=.25;f+=.03){tn++;if(runs(f)===1)top1++}top1/=tn; // one joined waistband or shoulders
+  // main colours (k-means on garment pixels)
+  const step=Math.max(1,Math.floor(Math.sqrt(area/3000))),S=[];
+  for(let y=y0;y<=y1;y+=step)for(let x=x0;x<=x1;x+=step){const p=y*W+x;if(!bg[p])S.push([d[p*4],d[p*4+1],d[p*4+2]])}
+  let C=[0,.33,.66].map(f=>S[Math.floor(f*(S.length-1))].slice());const cnt=[0,0,0];
+  for(let it=0;it<10;it++){const acc=C.map(()=>[0,0,0]);cnt.fill(0);
+    for(const s of S){let bi=0,bd=1e9;for(let k=0;k<3;k++){const v=(s[0]-C[k][0])**2+(s[1]-C[k][1])**2+(s[2]-C[k][2])**2;if(v<bd){bd=v;bi=k}}acc[bi][0]+=s[0];acc[bi][1]+=s[1];acc[bi][2]+=s[2];cnt[bi]++}
+    C=C.map((c,k)=>cnt[k]?acc[k].map(v=>v/cnt[k]):c)}
+  const cl=C.map((c,k)=>({c,share:cnt[k]/S.length,name:colourName(...c),lab:toLab(...c)})).sort((a,b)=>b.share-a.share);
+  const main=cl[0],colors=[];for(const c of cl)if(c.share>=.15&&!colors.includes(c.name))colors.push(c.name);
+  const distinct=cl.filter(c=>c.share>=.08&&labD(c.lab,main.lab)>35).length>0;
+  // texture and stripes from brightness changes inside the garment
+  let gx=0,gy=0,n=0;const Y=p=>.299*d[p*4]+.587*d[p*4+1]+.114*d[p*4+2];
+  for(let y=y0+2;y<y1-2;y+=2)for(let x=x0+2;x<x1-2;x+=2){const p=y*W+x;if(bg[p]||bg[p-2]||bg[p+2]||bg[p-2*W]||bg[p+2*W])continue;gx+=Math.abs(Y(p+2)-Y(p-2));gy+=Math.abs(Y(p+2*W)-Y(p-2*W));n++}
+  const tex=n?(gx+gy)/(2*n):0,dir=Math.max(gx,gy)/Math.max(1,Math.min(gx,gy));
+  const pattern=tex>7&&dir>1.9?'stripe':distinct&&tex>3?'print':tex>10?'textured':'solid';
+  const mL=main.lab,chroma=Math.hypot(mL[1],mL[2]),dark=mL[0]<35,light=mL[0]>82,neutral=NEUTRAL.has(main.name)||chroma<12,bold=!neutral&&chroma>38;
+  const denim=(pattern==='solid'||pattern==='textured')&&(main.name==='denim blue'||(main.name==='navy'||main.name==='blue')&&tex>5&&chroma<45);
+  // type from outline
+  let cat,type;
+  const shoeType=light?'sneakers':dark&&neutral?'leather shoes':'shoes';
+  if(gap>.55&&top1>.6){cat='Bottoms';type=aspect<1.15?'shorts':denim?'jeans':'trousers'}
+  else if(aspect<.8&&sleeves<1.35){cat='Shoes';type=shoeType}
+  else if(arms>.5&&aspect>1.3){cat='Outerwear';type=pattern==='textured'?'knit cardigan':dark||neutral?'coat':'jacket'}
+  else if(sleeves>1.35&&aspect>1.45){cat='Outerwear';type=pattern==='textured'?'knit cardigan':dark||neutral?'coat':'jacket'}
+  else if(sleeves>1.35||arms>.5){cat='Tops';type=pattern==='textured'?'sweater':(light||main.name==='light blue')&&pattern==='solid'?'shirt':arms>.5?'long-sleeve top':'t-shirt'}
+  else if(flare>1.25&&aspect<1.5){cat='Bottoms';type='skirt'}
+  else if(aspect>1.75||flare>1.25&&aspect>=1.5){cat='Dresses';type='dress'}
+  else{cat='Tops';type='top'}
+  // dress level, warmth
+  const base={'t-shirt':2,'long-sleeve top':2.5,shirt:3.5,sweater:3,top:2.5,'knit cardigan':3,coat:4,jacket:3,jeans:2,trousers:3.5,shorts:1.5,skirt:3,dress:3,sneakers:2,'leather shoes':4,shoes:3}[type]||3;
+  let f=base+(dark&&neutral?.4:0)-(bold?.5:0)-(pattern==='print'||pattern==='stripe'?.4:0)-(denim&&type!=='jeans'?.5:0);
+  const formality=Math.min(5,Math.max(1,Math.round(f)));
+  const warmth=cat==='Outerwear'||type==='sweater'||type==='knit cardigan'?3:type==='shorts'||type==='t-shirt'||(cat==='Dresses'&&!dark)?1:2;
+  // name, style words, description
+  const patWord={stripe:'striped',print:'patterned',textured:'textured',solid:''}[pattern];
+  const name=[main.name,patWord,type].filter(Boolean).join(' ').replace(/^./,c=>c.toUpperCase());
+  const tags=[];if(neutral&&pattern==='solid')tags.push('minimal');if(bold)tags.push('bold');if(denim)tags.push('denim');if(pattern==='textured'||/knit|sweater/.test(type))tags.push('knit');if(pattern==='print'||pattern==='stripe')tags.push('patterned');tags.push(formality>=4?'smart':formality<=2?'casual':'smart casual');if(dark&&neutral)tags.push('classic');
+  const lvl=['gym and lounging','casual days','smart-casual plans','the office','formal events'][formality-1];
+  const pair=pattern==='print'||pattern==='stripe'?`The ${patWord.replace('patterned','print')} is the focus, so pair it with solid pieces in ${colors[0]}${colors[1]?` or ${colors[1]}`:''}, or simple neutrals.`:neutral?'A versatile neutral that goes with almost anything.':bold?`A statement ${main.name}; let it lead and keep the rest neutral (black, white, navy, beige or denim).`:`Pairs well with neutrals${colors[1]?` and picks up the ${colors[1]} in other pieces`:''}.`;
+  const desc=`${name.replace(/^./,c=>c.toUpperCase())}${colors.length>1?` in ${colors.join(' and ')}`:''}. ${pair} Suits ${lvl}.`;
+  return {cat,name,colors:colors.slice(0,3),hex:hex(main.c),pattern,formality,warmth,tags:tags.slice(0,4),desc};
+}
+
 /* ---------- sheets ---------- */
 let queue=[],E=null;
 function openSheet(html){$('#panel').innerHTML=html;$('#sheet').hidden=false;document.body.style.overflow='hidden'}
@@ -450,11 +517,12 @@ function fields(it){
   <div><div class="lbl">Warmth</div><select id="f-warm">${WARM.map((w,i)=>`<option value="${i+1}" ${(it.warmth||2)===i+1?'selected':''}>${w}</option>`).join('')}</select></div></div>
   <div class="lbl">Colours</div><input type="text" id="f-col" value="${esc((it.colors||[]).join(', '))}" placeholder="navy, white">
   <div class="lbl">Dress level: <span id="f-fl">${['Gym','Casual','Smart casual','Business','Formal'][(it.formality||3)-1]}</span></div><input type="range" id="f-form" min="1" max="5" step="1" value="${it.formality||3}">
-  <div class="lbl">Style notes</div><input type="text" id="f-tags" value="${esc((it.tags||[]).join(', '))}" placeholder="minimal, oversized, linen">`;
+  <div class="lbl">Style notes</div><input type="text" id="f-tags" value="${esc((it.tags||[]).join(', '))}" placeholder="minimal, oversized, linen">
+  <div class="lbl">Description</div><textarea id="f-desc" rows="3" placeholder="What it is and how to wear it">${esc(it.desc||'')}</textarea>`;
 }
 function readFields(it){
   const sp=v=>v.split(',').map(s=>s.trim()).filter(Boolean).slice(0,8);
-  return {...it,name:$('#f-name').value.trim()||'Untitled piece',cat:$('#f-cat').value,warmth:+$('#f-warm').value,colors:sp($('#f-col').value),formality:+$('#f-form').value,tags:sp($('#f-tags').value)};
+  return {...it,name:$('#f-name').value.trim()||'Untitled piece',cat:$('#f-cat').value,warmth:+$('#f-warm').value,colors:sp($('#f-col').value),formality:+$('#f-form').value,tags:sp($('#f-tags').value),desc:$('#f-desc').value.trim().slice(0,400)};
 }
 async function nextInQueue(){
   const file=queue.shift();if(!file){closeSheet();return}
@@ -467,9 +535,10 @@ async function nextInQueue(){
   <p class="note" id="tapnote">Tap any leftover background to erase it.</p>
   <div class="lbl">Background removal strength</div><input type="range" id="tol" min="8" max="70" value="${E.tol}">
   <div class="row"><button class="btn small ghost" data-act="tapmode" aria-pressed="false">Tap to: Erase</button><button class="btn small ghost" data-act="enh" aria-pressed="${E.enh}">Auto clean-up: ${E.enh?'On':'Off'}</button><button class="btn small ghost" data-act="rotate" aria-label="Rotate 90 degrees clockwise">↻ Rotate</button><button class="btn small ghost" data-act="undo">Undo</button><button class="btn small ghost" data-act="redo-auto">Redo auto-cut</button><button class="btn small ghost" data-act="orig" aria-pressed="false">Keep original photo</button></div>
+  <p class="note" id="gnote" style="margin-top:18px">Details are guessed from the photo. Check them, then tap Save.</p>
   <div id="flds">${fields(E.it)}</div>
   <button class="btn pink wide" style="margin-top:20px" data-act="savenew">Save to closet</button>`);
-  drawEditor();
+  drawEditor();applyGuess();
   if(E.aiBusy)analyze(E);
 }
 // Turn the photo a quarter turn clockwise, keeping the cut-out and its undo steps lined up.
@@ -480,11 +549,16 @@ function rotateEditor(){
   const c=document.createElement('canvas');c.width=H;c.height=W;const g=c.getContext('2d');g.translate(H,0);g.rotate(Math.PI/2);g.drawImage(E.work,0,0);
   E.work=c;E.img=g.getImageData(0,0,H,W);E.F=feats(E.img);E.clean=null;
   E.bg=rotMask(E.bg,W,H);E.undo=E.undo.map(m=>rotMask(m,W,H));E.box=rotBox(E.box);E.rot=(E.rot||0)+1;
-  drawEditor();
+  drawEditor();applyGuess();
 }
 const cleanPref=()=>{try{return localStorage.getItem('closet-clean')!=='0'}catch(e){return true}};
 function edSrc(){if(!E.enh)return E.img;if(!E.clean)E.clean=cleanUp(E.img,E.bg);return E.clean}
-function reMask(exact){E.undo.push(E.bg);E.bg=autoMask(E.img,E.tol,E.box,E.F,exact);E.clean=null;drawEditor()}
+function reMask(exact){E.undo.push(E.bg);E.bg=autoMask(E.img,E.tol,E.box,E.F,exact);E.clean=null;drawEditor();applyGuess()}
+// Fill the form from the photo, unless you've started editing it or Claude has already filled it in.
+function applyGuess(){
+  if(!E||E.userEdited||E.aiFilled||!E.useMask)return;let g=null;try{g=guessPiece(edSrc(),E.bg)}catch(e){}
+  if(!g)return;Object.assign(E.it,g);const f=$('#flds');if(f)f.innerHTML=fields(E.it);
+}
 function drawEditor(){
   const cv=$('#cv');if(!cv||!E)return;const {width:W,height:H}=E.img;cv.width=W;cv.height=H;
   const out=new ImageData(new Uint8ClampedArray(edSrc().data),W,H);
@@ -495,11 +569,11 @@ async function analyze(ed){
   const rot0=ed.rot||0;
   try{
     const blob=await toBlob(fitCanvas(ed.work,512),'image/jpeg',.82);
-    const r=await askJSON([{type:'image',source:{type:'base64',media_type:'image/jpeg',data:await b64(blob)}},{type:'text',text:`This photo shows one clothing item (it may be on a bed, floor, hanger or person). Describe it: name is short and descriptive, e.g. "Cream cable-knit sweater"; category is one of ${CATS.join(', ')}; colors are 1-3 plain colour names; hex is the main colour as #rrggbb; pattern is solid, stripe, check, floral, print and so on; formality is 1-5 (1 gym, 2 casual, 3 smart casual, 4 business, 5 formal); warmth is 1-3 (1 light/summer, 2 mid, 3 warm/winter); tags are 2-4 style words; box is the garment's bounding box [x0,y0,x1,y1] as fractions 0-1 of the image width and height.`}],SCH_ITEM,'low');
+    const r=await askJSON([{type:'image',source:{type:'base64',media_type:'image/jpeg',data:await b64(blob)}},{type:'text',text:`This photo shows one clothing item (it may be on a bed, floor, hanger or person). Describe it: name is short and descriptive, e.g. "Cream cable-knit sweater"; category is one of ${CATS.join(', ')}; colors are 1-3 plain colour names; hex is the main colour as #rrggbb; pattern is solid, stripe, check, floral, print and so on; formality is 1-5 (1 gym, 2 casual, 3 smart casual, 4 business, 5 formal); warmth is 1-3 (1 light/summer, 2 mid, 3 warm/winter); tags are 2-4 style words; description is one or two sentences on what it is and how to wear and pair it; box is the garment's bounding box [x0,y0,x1,y1] as fractions 0-1 of the image width and height.`}],SCH_ITEM,'low');
     if(E!==ed||!r)return;
-    const it=E.it;if(CATS.includes(r.category))it.cat=r.category;it.name=String(r.name||'').slice(0,60);it.colors=(Array.isArray(r.colors)?r.colors:[]).map(String).slice(0,3);
-    if(/^#[0-9a-f]{6}$/i.test(r.hex))it.hex=r.hex;it.pattern=String(r.pattern||'solid');it.formality=Math.min(5,Math.max(1,Math.round(+r.formality||3)));it.warmth=Math.min(3,Math.max(1,Math.round(+r.warmth||2)));it.tags=(Array.isArray(r.tags)?r.tags:[]).map(String).slice(0,4);
-    $('#flds').innerHTML=fields(it);
+    const it=E.it;if(!E.userEdited){E.aiFilled=true;if(CATS.includes(r.category))it.cat=r.category;it.name=String(r.name||'').slice(0,60);it.colors=(Array.isArray(r.colors)?r.colors:[]).map(String).slice(0,3);
+    if(/^#[0-9a-f]{6}$/i.test(r.hex))it.hex=r.hex;it.pattern=String(r.pattern||'solid');it.formality=Math.min(5,Math.max(1,Math.round(+r.formality||3)));it.warmth=Math.min(3,Math.max(1,Math.round(+r.warmth||2)));it.tags=(Array.isArray(r.tags)?r.tags:[]).map(String).slice(0,4);it.desc=String(r.description||'').slice(0,400);
+    $('#flds').innerHTML=fields(it);$('#gnote').textContent='Details filled in by Claude. Check them, then tap Save.'}
     let b=Array.isArray(r.box)?r.box.map(Number):null;
     for(let k=rot0;k<(E.rot||0)&&b;k++)b=rotBox(b);
     if(b&&b.length===4&&b.every(v=>v>=0&&v<=1)&&b[2]>b[0]&&b[3]>b[1]&&!E.touched){E.box=b;E.bg=autoMask(E.img,E.tol,b,E.F);E.clean=null;drawEditor()}
@@ -516,12 +590,19 @@ async function saveNew(){
     nextInQueue();
   }catch(e){toast('Could not save that photo. Try again.');btn.disabled=false;btn.textContent='Save to closet'}
 }
+// Re-read a saved cut-out (transparent background) to guess its details.
+async function guessSaved(it){
+  try{const im=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=it.img});
+    const c=fitCanvas(im,480),d=c.getContext('2d').getImageData(0,0,c.width,c.height),bg=new Uint8Array(c.width*c.height);
+    let any=false;for(let p=0;p<bg.length;p++){bg[p]=d.data[p*4+3]<128?1:0;if(bg[p])any=true}
+    if(!any)return null;const {hex:_,...g}=guessPiece(d,bg)||{};return g.cat?g:null}catch(e){return null}
+}
 function openItem(id){
   const it=byId(id);if(!it)return;
   openSheet(`<div class="ptop"><h2>${esc(it.name)}</h2><button class="x" data-act="close" aria-label="Close">×</button></div>
   <div class="stage" style="min-height:220px;padding:20px"><div style="width:min(240px,70%);aspect-ratio:3/4;display:grid;place-items:center">${pic(it).replace('<svg','<svg style="width:100%"').replace('<img','<img style="max-width:100%;max-height:100%;filter:drop-shadow(0 10px 12px rgba(0,0,0,.2))"')}</div></div>
   <p class="stat">${it.worn?`Worn ${it.worn} time${it.worn>1?'s':''}, last ${new Date(it.lastWorn).toLocaleDateString()}`:'Not worn yet'}${it.colors&&it.colors.length?'':''}</p>
-  ${S.demo?'<p class="note">Demo pieces can\'t be edited.</p>':fields(it)+`<div class="row"><button class="btn pink" data-act="saveedit" data-k="${esc(it.id)}">Save changes</button><button class="btn ghost danger" data-act="delask" data-k="${esc(it.id)}">Delete</button></div><div id="delc"></div>`}`);
+  ${S.demo?'<p class="note">Demo pieces can\'t be edited.</p>':(okUrl(it.img)?`<button class="btn small ghost" data-act="reguess" data-k="${esc(it.id)}" style="margin-top:8px">Guess details from photo</button>`:'')+`<div id="flds">${fields(it)}</div>`+`<div class="row"><button class="btn pink" data-act="saveedit" data-k="${esc(it.id)}">Save changes</button><button class="btn ghost danger" data-act="delask" data-k="${esc(it.id)}">Delete</button></div><div id="delc"></div>`}`);
 }
 
 function openSettings(){
@@ -560,13 +641,14 @@ document.addEventListener('click',e=>{
   else if(a==='export')exportBackup().catch(()=>toast('Could not make a backup.'));
   else if(a==='import')$('#restore').click();
   else if(a==='hidehint'){S.installHint=false;try{localStorage.setItem('closet-hint','1')}catch(e){}render()}
-  else if(a==='undo'&&E){if(E.undo.length){E.bg=E.undo.pop();E.clean=null;drawEditor()}}
+  else if(a==='undo'&&E){if(E.undo.length){E.bg=E.undo.pop();E.clean=null;drawEditor();applyGuess()}}
   else if(a==='rotate'&&E)rotateEditor();
   else if(a==='redo-auto'&&E)reMask();
   else if(a==='tapmode'&&E){E.tapMode=E.tapMode?0:1;t.setAttribute('aria-pressed',!!E.tapMode);t.textContent='Tap to: '+(E.tapMode?'Restore':'Erase');$('#tapnote').textContent=E.tapMode?'Tap any part of the garment that was cut away to bring it back.':'Tap any leftover background to erase it.'}
   else if(a==='enh'&&E){E.enh=!E.enh;try{localStorage.setItem('closet-clean',E.enh?'1':'0')}catch(e){}t.setAttribute('aria-pressed',E.enh);t.textContent='Auto clean-up: '+(E.enh?'On':'Off');drawEditor()}
   else if(a==='orig'&&E){E.useMask=!E.useMask;t.setAttribute('aria-pressed',!E.useMask);t.textContent=E.useMask?'Keep original photo':'Use cut-out';$('#stage').classList.toggle('check',E.useMask);drawEditor()}
   else if(a==='savenew')saveNew();
+  else if(a==='reguess'){const it=byId(k);if(it)guessSaved(it).then(g=>{if(!g){toast('Could not read that photo.');return}$('#flds').innerHTML=fields({...it,...g});toast('Guessed. Tap Save changes to keep it.')})}
   else if(a==='saveedit'){const it=byId(k);if(it){put(readFields(it));closeSheet();toast('Saved')}}
   else if(a==='delask')$('#delc').innerHTML=`<div class="banner" style="margin-top:12px"><span>Delete this piece for good?</span><button class="btn small pink" data-act="delyes" data-k="${esc(k)}">Delete</button></div>`;
   else if(a==='delyes'){const it=byId(k);if(it){del(it);closeSheet();toast('Deleted')}}
@@ -574,15 +656,16 @@ document.addEventListener('click',e=>{
 $('#sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#sheet').hidden)closeSheet()});
 document.addEventListener('input',e=>{
+  if(E&&e.target.closest&&e.target.closest('#flds'))E.userEdited=true;
   if(e.target.id==='f-form')$('#f-fl').textContent=['Gym','Casual','Smart casual','Business','Formal'][e.target.value-1];
   if(e.target.id==='custom')S.custom=e.target.value;
 });
-document.addEventListener('change',e=>{if(e.target.id==='tol'&&E){E.tol=+e.target.value;E.touched=true;reMask(true)}});
+document.addEventListener('change',e=>{if(E&&e.target.closest&&e.target.closest('#flds'))E.userEdited=true;if(e.target.id==='tol'&&E){E.tol=+e.target.value;E.touched=true;reMask(true)}});
 document.addEventListener('pointerup',e=>{
   if(e.target.id!=='cv'||!E||!E.useMask)return;const r=e.target.getBoundingClientRect();
   const x=Math.floor((e.clientX-r.left)/r.width*E.img.width),y=Math.floor((e.clientY-r.top)/r.height*E.img.height);
   if(x<0||y<0||x>=E.img.width||y>=E.img.height)return;const prev=E.bg.slice();
-  if(tapFill(E.F,E.bg,x,y,Math.max(10,E.tol*.8),E.tapMode?0:1)){E.undo.push(prev);E.touched=true;E.clean=null;drawEditor()}
+  if(tapFill(E.F,E.bg,x,y,Math.max(10,E.tol*.8),E.tapMode?0:1)){E.undo.push(prev);E.touched=true;E.clean=null;drawEditor();applyGuess()}
 });
 $('#restore').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)importBackup(f)});
 $('#file').addEventListener('change',e=>{queue=[...e.target.files].slice(0,12);e.target.value='';if(queue.length)nextInQueue()});
