@@ -85,13 +85,13 @@ nav button[aria-current=page]{color:var(--ink)}
 nav button svg{width:24px;height:24px}
 nav .add{width:60px;height:60px;border-radius:50%;background:var(--acc);color:#fff;justify-self:center;margin-top:-26px;box-shadow:0 8px 20px rgba(255,79,109,.4);justify-content:center}
 nav .add svg{width:28px;height:28px}
-.sheet{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
+.sheet{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;padding-top:calc(env(safe-area-inset-top) + 12px)}
 .sheet[hidden]{display:none}
-.panel{background:var(--bg);width:100%;max-width:620px;max-height:94vh;overflow-y:auto;border-radius:22px 22px 0 0;padding:18px max(5vw,18px) calc(22px + env(safe-area-inset-bottom));animation:up .28s ease}
+.panel{background:var(--bg);width:100%;max-width:620px;max-height:100%;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;border-radius:22px 22px 0 0;padding:18px max(5vw,18px) calc(22px + env(safe-area-inset-bottom));animation:up .28s ease}
 @keyframes up{from{transform:translateY(40px);opacity:.4}}
 @media(prefers-reduced-motion:reduce){.panel{animation:none}}
 .panel h2{font-size:28px}
-.ptop{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
+.ptop{display:flex;justify-content:space-between;align-items:center;gap:10px;position:sticky;top:-18px;z-index:3;background:var(--bg);margin:-18px 0 12px;padding:18px 0 10px}
 .x{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:20px;line-height:1}
 .stage{position:relative;border-radius:18px;overflow:hidden;background:var(--studio);display:grid;place-items:center;min-height:260px}
 .stage.check{background:repeating-conic-gradient(light-dark(#e9e6e3,#252423) 0 25%,light-dark(#f7f5f3,#1b1a1a) 0 50%) 0 0/20px 20px}
