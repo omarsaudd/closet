@@ -36,7 +36,11 @@ header{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(env(saf
 header h1{font-size:34px}
 .ver{font:600 12px/1 Manrope,system-ui,sans-serif;color:var(--mute);vertical-align:middle;margin-left:2px;letter-spacing:0}
 header small{color:var(--mute);font-size:13px;flex:1;text-align:right}
-.gear{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);display:grid;place-items:center;align-self:center;flex:none}.gear svg{width:20px;height:20px}
+.aidot{position:absolute;top:2px;right:2px;width:11px;height:11px;border-radius:50%;border:2px solid var(--bg)}
+.aistat{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;margin:4px 0 10px}.aistat i{width:10px;height:10px;border-radius:50%;flex:none}
+.aidot.ok,.aistat.ok i{background:#22a559}.aidot.bad,.aistat.bad i{background:#e5484d}.aidot.wait,.aistat.wait i{background:#f5a524}
+.aistat.wait i{animation:pulse 1s ease-in-out infinite alternate}@keyframes pulse{to{opacity:.3}}
+.gear{position:relative;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);display:grid;place-items:center;align-self:center;flex:none}.gear svg{width:20px;height:20px}
 .panel a{color:var(--accd)}
 main{max-width:860px;margin:0 auto;padding:18px max(5vw,18px) calc(110px + env(safe-area-inset-bottom))}
 .note{font-size:13px;color:var(--mute);margin:6px 0 0}
@@ -110,7 +114,7 @@ nav .add svg{width:28px;height:28px}
 </style>
 </head>
 <body>
-<header><h1>Closet <span class="ver" id="ver" title="App version"></span></h1><small id="count">Loading your wardrobe…</small><button class="gear" data-act="settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></header>
+<header><h1>Closet <span class="ver" id="ver" title="App version"></span></h1><small id="count">Loading your wardrobe…</small><button class="gear" data-act="settings" aria-label="Settings"><span class="aidot" id="aidot" hidden></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></header>
 <main id="view"><p class="empty">Opening your wardrobe…</p></main>
 <nav aria-label="Sections">
   <button data-tab="style" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.2 5.3L20 9l-4.4 3.8L17 19l-5-3-5 3 1.4-6.2L4 9l5.8-.7z"/></svg>Style me</button>
@@ -166,16 +170,39 @@ async function del(doc){
 
 /* ---------- Claude (your own API key, kept on this phone) ---------- */
 const KEY='closet-api-key';
-const AI={client:null,
+// The key is kept twice on this phone (quick storage and the closet database) so iOS clearing one doesn't lose it.
+// It is never put in backup files.
+const AI={client:null,status:'none',checked:0,
   key(){try{return localStorage.getItem(KEY)||''}catch(e){return ''}},
-  setKey(k){try{k?localStorage.setItem(KEY,k):localStorage.removeItem(KEY)}catch(e){}this.client=null},
+  setKey(k){try{k?localStorage.setItem(KEY,k):localStorage.removeItem(KEY)}catch(e){}this.client=null;
+    (k?IDB.put('docs',{id:'settings',kind:'settings',apiKey:k}):IDB.del('docs','settings')).catch(()=>{});
+    this.set(k?'checking':'none')},
+  async restore(){try{if(this.key())return;const d=await IDB.get('docs','settings');if(d&&d.apiKey)localStorage.setItem(KEY,d.apiKey)}catch(e){}},
+  set(st){this.status=st;paintAI()},
+  // Live check: looking up the model is free and tells us if the key works.
+  async check(force){
+    if(!this.key()){this.set('none');return}
+    if(!force&&this.status==='ok'&&Date.now()-this.checked<5*60e3)return;
+    this.set('checking');
+    try{const c=await this.get();await Promise.race([c.models.retrieve('claude-sonnet-5-5',{maxRetries:0,timeout:10000}),new Promise((_,r)=>setTimeout(()=>r({timeout:1}),12000))]);this.checked=Date.now();this.set('ok')}
+    catch(e){this.note(e)}
+  },
+  note(e){const st=e&&(e.status===401||e.status===403)?'bad':e&&/credit|billing/i.test(e.message||'')?'credit':e&&e.status===404?'ok':e&&e.status>=500||e&&e.status===429?'busy':'offline';this.set(st)},
   async get(){if(!this.key())return null;if(!this.client){const {default:Anthropic}=await import('./vendor/anthropic.mjs');this.client=new Anthropic({apiKey:this.key(),dangerouslyAllowBrowser:true})}return this.client}};
 async function askJSON(content,schema,effort){
   const c=await AI.get();if(!c)throw {code:'no_key'};
-  const r=await c.beta.messages.create({model:'claude-sonnet-5-5',max_tokens:16000,betas:['server-side-fallback-2026-07-01'],fallbacks:'default',
-    output_config:{effort,format:{type:'json_schema',schema}},messages:[{role:'user',content}]});
+  let r;try{r=await c.beta.messages.create({model:'claude-sonnet-5-5',max_tokens:16000,betas:['server-side-fallback-2026-07-01'],fallbacks:'default',
+    output_config:{effort,format:{type:'json_schema',schema}},messages:[{role:'user',content}]});AI.checked=Date.now();AI.set('ok')}
+  catch(e){AI.note(e);throw e}
   if(r.stop_reason==='refusal')throw {code:'refusal'};
   return JSON.parse(r.content.filter(b=>b.type==='text').map(b=>b.text).join(''));
+}
+const AI_TXT={none:['','No key yet: photos and outfits use the on-phone rules.'],checking:['wait','Checking connection…'],ok:['ok','Connected to Claude.'],
+  bad:['bad','Claude rejected this key. Check it or paste a new one.'],credit:['bad','Connected, but your Claude API account is out of credit.'],
+  busy:['wait','Claude is busy right now. It will retry.'],offline:['wait','Can\'t reach Claude right now (offline?). Your key is saved.']};
+function paintAI(){
+  const [c,t]=AI_TXT[AI.status]||AI_TXT.none,d=$('#aidot');if(d){d.className='aidot '+c;d.hidden=!c;d.title=t}
+  const s=$('#aistat');if(s){s.className='aistat '+c;s.innerHTML=(c?'<i></i>':'')+esc(t)}
 }
 const aiErr=e=>e&&e.status===401?'Claude rejected your API key. Check it in Settings.':e&&e.status===429?'Claude is busy right now.':e&&/credit/i.test(e.message||'')?'Your Claude API account is out of credit.':'Couldn\'t reach Claude.';
 const b64=blob=>new Promise(res=>{const f=new FileReader();f.onload=()=>res(String(f.result).split(',')[1]);f.readAsDataURL(blob)});
@@ -184,7 +211,7 @@ const SCH_LOOKS={type:'object',additionalProperties:false,required:['looks','mis
 
 /* ---------- backup ---------- */
 async function exportBackup(){
-  const docs=await IDB.all('docs'),imgs={};
+  const docs=(await IDB.all('docs')).filter(d=>d.kind==='item'||d.kind==='look'),imgs={}; // never the API key
   for(const d of docs)if(d.kind==='item'){const bl=await IDB.get('imgs',d.id);if(bl)imgs[d.id]='data:'+(bl.type||'image/png')+';base64,'+await b64(bl)}
   const file=new File([JSON.stringify({app:'closet',version:1,saved:Date.now(),docs,imgs})],`closet-backup-${new Date().toLocaleDateString('en-CA')}.json`,{type:'application/json'});
   if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:'Closet backup'})}catch(e){}return}
@@ -637,13 +664,15 @@ function openSettings(){
   <div class="lbl" style="margin-top:0">Claude stylist</div>
   <p class="stat" style="margin:0 0 8px">Claude tags your photos and builds outfits. It needs your own Claude API key, which stays on this phone and is sent only to Anthropic. Each photo or outfit request costs a few cents. Get a key at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>.</p>
   <input type="password" id="apikey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…" value="${k?'••••••••••••':''}">
-  <div class="row"><button class="btn pink small" data-act="savekey">Save key</button>${k?'<button class="btn ghost small danger" data-act="delkey">Remove key</button>':''}</div>
+  <div class="aistat" id="aistat"></div>
+  <div class="row"><button class="btn pink small" data-act="savekey">Save key</button>${k?'<button class="btn ghost small" data-act="aicheck">Check again</button><button class="btn ghost small danger" data-act="delkey">Remove key</button>':''}</div>
   <div class="lbl" style="margin-top:24px">Smart cut-out</div>
   <p class="stat" style="margin:0 0 8px">Finds the clothing in your photo with a small model that runs on this phone, so even white on white works. It downloads once (about 60 MB) and then works offline, free.</p>
   <div class="row" style="margin-top:0"><button class="btn small ghost" data-act="mltoggle" aria-pressed="${mlPref()}">Smart cut-out: ${mlPref()?'On':'Off'}</button></div>
   <div class="lbl" style="margin-top:24px">Backup</div>
   <p class="stat" style="margin:0 0 8px">Your closet lives on this phone only. Save a backup to Files now and then, and use it to move to a new phone.</p>
   <div class="row" style="margin-top:0"><button class="btn small" data-act="export">Save backup</button><button class="btn ghost small" data-act="import">Restore backup</button></div>`);
+  paintAI();
 }
 
 /* ---------- events ---------- */
@@ -667,7 +696,8 @@ document.addEventListener('click',e=>{
   else if(a==='settings')openSettings();
   else if(a==='mltoggle'){const on=!mlPref();try{localStorage.setItem('closet-ml',on?'1':'0')}catch(e){}t.setAttribute('aria-pressed',on);t.textContent='Smart cut-out: '+(on?'On':'Off')}
   else if(a==='update'){t.disabled=true;t.textContent='Updating…';applyUpdate()}
-  else if(a==='savekey'){const v=$('#apikey').value.trim();if(v&&!v.startsWith('•')){AI.setKey(v);toast('Key saved');closeSheet();render()}else toast('Paste your API key first.')}
+  else if(a==='savekey'){const v=$('#apikey').value.trim();if(v&&!v.startsWith('•')){AI.setKey(v);render();openSettings();AI.check(true).then(()=>{if(AI.status==='ok'){toast('Connected to Claude');setTimeout(()=>{if($('#aistat')&&AI.status==='ok')closeSheet()},900)}})}else toast('Paste your API key first.')}
+  else if(a==='aicheck')AI.check(true);
   else if(a==='delkey'){AI.setKey('');toast('Key removed');closeSheet();render()}
   else if(a==='export')exportBackup().catch(()=>toast('Could not make a backup.'));
   else if(a==='import')$('#restore').click();
@@ -701,7 +731,7 @@ $('#restore').addEventListener('change',e=>{const f=e.target.files[0];e.target.v
 $('#file').addEventListener('change',e=>{queue=[...e.target.files].slice(0,12);e.target.value='';if(queue.length)nextInQueue()});
 
 /* ---------- version and updates ---------- */
-const APP_VERSION=11;
+const APP_VERSION=12;
 $('#ver').textContent='v'+APP_VERSION;
 // Ask the website which version is live; if it's newer than this copy, offer a one-tap update.
 async function checkUpdate(){
@@ -719,7 +749,8 @@ async function applyUpdate(){
 render();
 (async()=>{
   try{await loadAll()}catch(e){toast('Could not open your saved closet on this phone.')}
-  S.loaded=true;
+  await AI.restore();S.loaded=true;AI.check();
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)AI.check()});
   const standalone=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
   let seen=false;try{seen=!!localStorage.getItem('closet-hint')}catch(e){}
   S.installHint=!standalone&&/iPhone|iPad|iPod/.test(navigator.userAgent)&&!seen;

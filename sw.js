@@ -1,7 +1,7 @@
 // Offline support. Pages are fetched fresh from the internet whenever there's a connection,
 // and the copy saved on the phone is used only when offline, so updates show up on the next open.
 // VERSION is set by bump.sh together with the version in index.html and version.json.
-const VERSION = 'closet-v11';
+const VERSION = 'closet-v12';
 const ML_CACHE = 'closet-ml-1';   // the smart cut-out model: kept across app updates, so it downloads only once
 const SHELL = ['./', './index.html', './manifest.webmanifest', './vendor/anthropic.mjs',
   './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png'];
