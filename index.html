@@ -391,42 +391,6 @@ function tapFill(F,bg,sx,sy,tol,to){
   while(qh<qt){const p=q[qh++];for(const n of nb(p,W,H))if(n>=0&&bg[n]!==to&&fdc(F,n,c)<tol){bg[n]=to;q[qt++]=n}}
   return true;
 }
-/* ---------- automatic clean-up ---------- */
-// Clean-up is worked out on the small analysis copy and then applied at any size: white balance from the
-// background, gentle levels and saturation, and crease softening that only flattens broad, soft ripples,
-// so fine detail (denim weave, stitching, prints, edges) stays sharp.
-function cleanPlan(img,bg){
-  const {width:W,height:H,data:d}=img,N=W*H;
-  let br=0,bgc=0,bb=0,nb2=0;for(let p=0;p<N;p+=3)if(bg[p]){br+=d[p*4];bgc+=d[p*4+1];bb+=d[p*4+2];nb2++}
-  let gr=1,gg=1,gb=1;
-  if(nb2>N/30){br/=nb2;bgc/=nb2;bb/=nb2;const mx=Math.max(br,bgc,bb),mn=Math.min(br,bgc,bb),avg=(br+bgc+bb)/3;
-    if(avg>50&&(mx-mn)/mx<.22){const cl=v=>Math.min(1.08,Math.max(.94,v));gr=cl(avg/br);gg=cl(avg/bgc);gb=cl(avg/bb)}}
-  // levels from the garment's own brightness range: never more than 20% contrast
-  const hist=new Uint32Array(256);let nf=0;
-  for(let p=0;p<N;p++)if(!bg[p]){hist[Math.min(255,(.299*d[p*4]*gr+.587*d[p*4+1]*gg+.114*d[p*4+2]*gb)|0)]++;nf++}
-  let lo=0,hi=255;if(nf>200){let c=0;for(lo=0;lo<255&&(c+=hist[lo])<nf*.01;lo++);c=0;for(hi=255;hi>0&&(c+=hist[hi])<nf*.01;hi--);}
-  const tlo=lo*.85,thi=Math.min(255,hi+(255-hi)*.25),sc=hi>lo+20?Math.min(1.2,(thi-tlo)/(hi-lo)):1,of=hi>lo+20?tlo-lo*sc:0;
-  // crease map: the difference between a light blur and a wide blur picks out soft folds, not fine texture
-  const Y=new Float32Array(N),M=new Float32Array(N);for(let p=0;p<N;p++){if(bg[p])continue;Y[p]=.299*d[p*4]+.587*d[p*4+1]+.114*d[p*4+2];M[p]=1}
-  const box=(A,R)=>{const T=new Float32Array(N),O=new Float32Array(N);
-    for(let y=0;y<H;y++){let s=0;const r0=y*W;for(let x=0;x<Math.min(W,R);x++)s+=A[r0+x];for(let x=0;x<W;x++){if(x+R<W)s+=A[r0+x+R];T[r0+x]=s;if(x-R>=0)s-=A[r0+x-R]}}
-    for(let x=0;x<W;x++){let s=0;for(let y=0;y<Math.min(H,R);y++)s+=T[y*W+x];for(let y=0;y<H;y++){if(y+R<H)s+=T[(y+R)*W+x];O[y*W+x]=s;if(y-R>=0)s-=T[(y-R)*W+x]}}return O};
-  const rs=Math.max(1,Math.round(Math.max(W,H)/320)),rl=Math.max(3,Math.round(Math.max(W,H)/90));
-  const Ss=box(Y,rs),Ms=box(M,rs),Sl=box(Y,rl),Ml=box(M,rl),C=new Float32Array(N),TH=30;
-  for(let p=0;p<N;p++){if(bg[p]||!Ms[p]||!Ml[p])continue;const v=Ss[p]/Ms[p]-Sl[p]/Ml[p],a=Math.abs(v);
-    C[p]=a<TH?-.7*v:-.7*v*Math.max(0,(2*TH-a)/TH)} // strong contrast (prints, seams) is left alone
-  return {W,H,gr,gg,gb,sc,of,C};
-}
-// Apply a plan to an image; output pixel (x,y) sits at plan pixel (ox+(x+.5)*k-.5, oy+(y+.5)*k-.5).
-function applyClean(o,P,ox,oy,k){
-  const {width:w,height:h,data:d}=o,{W,H,C,gr,gg,gb,sc,of}=P;
-  for(let y=0;y<h;y++){const v=Math.min(H-1,Math.max(0,oy+(y+.5)*k-.5)),y0=Math.min(H-2,v|0),fy=v-y0;
-    for(let x=0;x<w;x++){const u=Math.min(W-1,Math.max(0,ox+(x+.5)*k-.5)),x0=Math.min(W-2,u|0),fx=u-x0,q=y0*W+x0;
-      const cr=(C[q]*(1-fx)+C[q+1]*fx)*(1-fy)+(C[q+W]*(1-fx)+C[q+W+1]*fx)*fy,i=(y*w+x)*4;
-      const r=d[i]*gr*sc+of,g=d[i+1]*gg*sc+of,b=d[i+2]*gb*sc+of,l=.299*r+.587*g+.114*b,ad=cr*sc-l*.05;
-      d[i]=r*1.05+ad;d[i+1]=g*1.05+ad;d[i+2]=b*1.05+ad}}
-}
-function cleanUp(img,bg){const P=cleanPlan(img,bg),o=new ImageData(new Uint8ClampedArray(img.data),img.width,img.height);applyClean(o,P,0,0,1);o.plan=P;return o}
 // Draw the piece sharp from the full-size photo. The outline comes from the small copy, smoothed between its pixels.
 function renderPiece(ed,maxSide,crop){
   const {width:W,height:H}=ed.img,bg=ed.bg,m=ed.useMask;let x0=0,y0=0,x1=W,y1=H;
@@ -435,9 +399,8 @@ function renderPiece(ed,maxSide,crop){
   const ks=ed.full.width/W,sw=(x1-x0)*ks,sh=(y1-y0)*ks,z=Math.min(1,maxSide/Math.max(sw,sh));
   const ow=Math.max(1,Math.round(sw*z)),oh=Math.max(1,Math.round(sh*z)),c=document.createElement('canvas');c.width=ow;c.height=oh;
   const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(ed.full,x0*ks,y0*ks,sw,sh,0,0,ow,oh);
-  if(!ed.enh&&!m)return c;
+  if(!m)return c;
   const o=g.getImageData(0,0,ow,oh),k=(x1-x0)/ow,ky=(y1-y0)/oh;
-  if(ed.enh)applyClean(o,(ed.clean||(ed.clean=cleanUp(ed.img,bg))).plan,x0,y0,k);
   if(m){const d=o.data;for(let y=0;y<oh;y++){const v=Math.min(H-1,Math.max(0,y0+(y+.5)*ky-.5)),yy=Math.min(H-2,v|0),fy=v-yy;
     for(let x=0;x<ow;x++){const u=Math.min(W-1,Math.max(0,x0+(x+.5)*k-.5)),xx=Math.min(W-2,u|0),fx=u-xx,q=yy*W+xx;
       const f=((bg[q]?0:1-fx)+(bg[q+1]?0:fx))*(1-fy)+((bg[q+W]?0:1-fx)+(bg[q+W+1]?0:fx))*fy;
@@ -493,7 +456,7 @@ async function smartCut(ed){
     let P=await ed.mlP(p=>say(saved?(p<99?'Getting smart cut-out ready…':'Finding the clothing…'):`Downloading smart cut-out, first time only… ${p}%`)),W=ed.work0W,H=ed.work0H;
     for(let k=rot0;k<(ed.rot||0);k++){P=rotMask(P,W,H);[W,H]=[H,W]}
     if(E!==ed)return;ed.prob=P;
-    if(!ed.touched){const m=probMask(P,W,H,ed.tol);if(m){ed.undo.push(ed.bg);ed.bg=m;ed.clean=null;drawEditor();applyGuess()}}
+    if(!ed.touched){const m=probMask(P,W,H,ed.tol);if(m){ed.undo.push(ed.bg);ed.bg=m;drawEditor();applyGuess()}}
   }catch(e){console.warn(e);if(E===ed)toast('Smart cut-out unavailable right now. Using the basic one.')}
   finally{if(E===ed&&b)b.hidden=true}
 }
@@ -594,13 +557,13 @@ async function nextInQueue(){
   const file=queue.shift();if(!file){closeSheet();return}
   let im;try{im=await loadImg(file)}catch(e){toast(e.message);return nextInQueue()}
   const work=fitCanvas(im,640),full=fitCanvas(im,2048);const img=work.getContext('2d').getImageData(0,0,work.width,work.height);URL.revokeObjectURL(im.src);
-  E={file,work,full,img,F:feats(img),clean:null,enh:cleanPref(),tapMode:0,tol:30,box:null,touched:false,useMask:true,undo:[],it:{id:uid('i-'),kind:'item',cat:'Tops',formality:3,warmth:2,colors:[],tags:[],pattern:'solid',worn:0},aiBusy:!!AI.key(),left:queue.length};
+  E={file,work,full,img,F:feats(img),tapMode:0,tol:30,box:null,touched:false,useMask:true,undo:[],it:{id:uid('i-'),kind:'item',cat:'Tops',formality:3,warmth:2,colors:[],tags:[],pattern:'solid',worn:0},aiBusy:!!AI.key(),left:queue.length};
   E.bg=autoMask(img,E.tol,null,E.F);
   openSheet(`<div class="ptop"><h2>New piece${E.left?` <small class="stat">(${E.left} more after this)</small>`:''}</h2><button class="x" data-act="close" aria-label="Close">×</button></div>
   <div class="stage check" id="stage"><canvas id="cv"></canvas><div class="busy" id="mlb" style="inset:10px 10px auto" hidden></div><div class="busy" id="aib" ${E.aiBusy?'':'hidden'}><span class="spin"></span>Claude is reading the photo…</div></div>
   <p class="note" id="tapnote">Tap any leftover background to erase it.</p>
   <div class="lbl">Background removal strength</div><input type="range" id="tol" min="8" max="70" value="${E.tol}">
-  <div class="row"><button class="btn small ghost" data-act="tapmode" aria-pressed="false">Tap to: Erase</button><button class="btn small ghost" data-act="enh" aria-pressed="${E.enh}">Auto clean-up: ${E.enh?'On':'Off'}</button><button class="btn small ghost" data-act="rotate" aria-label="Rotate 90 degrees clockwise">↻ Rotate</button><button class="btn small ghost" data-act="undo">Undo</button><button class="btn small ghost" data-act="redo-auto">Redo auto-cut</button><button class="btn small ghost" data-act="orig" aria-pressed="false">Keep original photo</button></div>
+  <div class="row"><button class="btn small ghost" data-act="tapmode" aria-pressed="false">Tap to: Erase</button><button class="btn small ghost" data-act="rotate" aria-label="Rotate 90 degrees clockwise">↻ Rotate</button><button class="btn small ghost" data-act="undo">Undo</button><button class="btn small ghost" data-act="redo-auto">Redo auto-cut</button><button class="btn small ghost" data-act="orig" aria-pressed="false">Keep original photo</button></div>
   <p class="note" id="gnote" style="margin-top:18px">Details are guessed from the photo. Check them, then tap Save.</p>
   <div id="flds">${fields(E.it)}</div>
   <button class="btn pink wide" style="margin-top:20px" data-act="savenew">Save to closet</button>`);
@@ -615,16 +578,14 @@ function rotateEditor(){
   if(!E)return;const {width:W,height:H}=E.img;
   const c=document.createElement('canvas');c.width=H;c.height=W;const g=c.getContext('2d');g.translate(H,0);g.rotate(Math.PI/2);g.drawImage(E.work,0,0);
   const fc=document.createElement('canvas');fc.width=E.full.height;fc.height=E.full.width;const fg=fc.getContext('2d');fg.translate(fc.width,0);fg.rotate(Math.PI/2);fg.drawImage(E.full,0,0);E.full=fc;
-  E.work=c;E.img=g.getImageData(0,0,H,W);E.F=feats(E.img);E.clean=null;
+  E.work=c;E.img=g.getImageData(0,0,H,W);E.F=feats(E.img);
   E.bg=rotMask(E.bg,W,H);E.undo=E.undo.map(m=>rotMask(m,W,H));E.box=rotBox(E.box);if(E.prob)E.prob=rotMask(E.prob,W,H);E.rot=(E.rot||0)+1;
   drawEditor();applyGuess();
 }
-const cleanPref=()=>{try{return localStorage.getItem('closet-clean')!=='0'}catch(e){return true}};
-function edSrc(){if(!E.enh)return E.img;if(!E.clean)E.clean=cleanUp(E.img,E.bg);return E.clean}
-function reMask(exact){E.undo.push(E.bg);E.bg=maskNow(exact);E.clean=null;drawEditor();applyGuess()}
+function reMask(exact){E.undo.push(E.bg);E.bg=maskNow(exact);drawEditor();applyGuess()}
 // Fill the form from the photo, unless you've started editing it or Claude has already filled it in.
 function applyGuess(){
-  if(!E||E.userEdited||E.aiFilled||!E.useMask)return;let g=null;try{g=guessPiece(edSrc(),E.bg)}catch(e){}
+  if(!E||E.userEdited||E.aiFilled||!E.useMask)return;let g=null;try{g=guessPiece(E.img,E.bg)}catch(e){}
   if(!g)return;Object.assign(E.it,g);const f=$('#flds');if(f)f.innerHTML=fields(E.it);
 }
 function drawEditor(){
@@ -641,7 +602,7 @@ async function analyze(ed){
     $('#flds').innerHTML=fields(it);$('#gnote').textContent='Details filled in by Claude. Check them, then tap Save.'}
     let b=Array.isArray(r.box)?r.box.map(Number):null;
     for(let k=rot0;k<(E.rot||0)&&b;k++)b=rotBox(b);
-    if(b&&b.length===4&&b.every(v=>v>=0&&v<=1)&&b[2]>b[0]&&b[3]>b[1]&&!E.touched&&!E.prob){E.box=b;E.bg=autoMask(E.img,E.tol,b,E.F);E.clean=null;drawEditor()}
+    if(b&&b.length===4&&b.every(v=>v>=0&&v<=1)&&b[2]>b[0]&&b[3]>b[1]&&!E.touched&&!E.prob){E.box=b;E.bg=autoMask(E.img,E.tol,b,E.F);drawEditor()}
   }catch(e){if(E===ed)toast(aiErr(e)+' Fill in the details below.',4000)}
   finally{if(E===ed){E.aiBusy=false;const a=$('#aib');a&&(a.hidden=true)}}
 }
@@ -711,11 +672,10 @@ document.addEventListener('click',e=>{
   else if(a==='export')exportBackup().catch(()=>toast('Could not make a backup.'));
   else if(a==='import')$('#restore').click();
   else if(a==='hidehint'){S.installHint=false;try{localStorage.setItem('closet-hint','1')}catch(e){}render()}
-  else if(a==='undo'&&E){if(E.undo.length){E.bg=E.undo.pop();E.clean=null;drawEditor();applyGuess()}}
+  else if(a==='undo'&&E){if(E.undo.length){E.bg=E.undo.pop();drawEditor();applyGuess()}}
   else if(a==='rotate'&&E)rotateEditor();
   else if(a==='redo-auto'&&E)reMask();
   else if(a==='tapmode'&&E){E.tapMode=E.tapMode?0:1;t.setAttribute('aria-pressed',!!E.tapMode);t.textContent='Tap to: '+(E.tapMode?'Restore':'Erase');$('#tapnote').textContent=E.tapMode?'Tap any part of the garment that was cut away to bring it back.':'Tap any leftover background to erase it.'}
-  else if(a==='enh'&&E){E.enh=!E.enh;try{localStorage.setItem('closet-clean',E.enh?'1':'0')}catch(e){}t.setAttribute('aria-pressed',E.enh);t.textContent='Auto clean-up: '+(E.enh?'On':'Off');drawEditor()}
   else if(a==='orig'&&E){E.useMask=!E.useMask;t.setAttribute('aria-pressed',!E.useMask);t.textContent=E.useMask?'Keep original photo':'Use cut-out';$('#stage').classList.toggle('check',E.useMask);drawEditor()}
   else if(a==='savenew')saveNew();
   else if(a==='reguess'){const it=byId(k);if(it)guessSaved(it).then(g=>{if(!g){toast('Could not read that photo.');return}$('#flds').innerHTML=fields({...it,...g});toast('Guessed. Tap Save changes to keep it.')})}
@@ -735,13 +695,13 @@ document.addEventListener('pointerup',e=>{
   if(e.target.id!=='cv'||!E||!E.useMask)return;const r=e.target.getBoundingClientRect();
   const x=Math.floor((e.clientX-r.left)/r.width*E.img.width),y=Math.floor((e.clientY-r.top)/r.height*E.img.height);
   if(x<0||y<0||x>=E.img.width||y>=E.img.height)return;const prev=E.bg.slice();
-  if(tapFill(E.F,E.bg,x,y,Math.max(10,E.tol*.8),E.tapMode?0:1)){E.undo.push(prev);E.touched=true;E.clean=null;drawEditor();applyGuess()}
+  if(tapFill(E.F,E.bg,x,y,Math.max(10,E.tol*.8),E.tapMode?0:1)){E.undo.push(prev);E.touched=true;drawEditor();applyGuess()}
 });
 $('#restore').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)importBackup(f)});
 $('#file').addEventListener('change',e=>{queue=[...e.target.files].slice(0,12);e.target.value='';if(queue.length)nextInQueue()});
 
 /* ---------- version and updates ---------- */
-const APP_VERSION=10;
+const APP_VERSION=11;
 $('#ver').textContent='v'+APP_VERSION;
 // Ask the website which version is live; if it's newer than this copy, offer a one-tap update.
 async function checkUpdate(){
