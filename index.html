@@ -428,23 +428,26 @@ function renderPiece(ed,maxSide,crop){
   const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(ed.full,x0*ks,y0*ks,sw,sh,0,0,ow,oh);
   if(!m)return c;
   const o=g.getImageData(0,0,ow,oh),k=(x1-x0)/ow,ky=(y1-y0)/oh;
+  // soften the small copy's outline a touch (3×3 average) so the enlarged edge runs smoothly instead of in steps
+  let sf=null;if(m){sf=new Float32Array(W*H);for(let y=0;y<H;y++)for(let x=0;x<W;x++){let t=0,n=0;
+    for(let j=Math.max(0,y-1);j<=Math.min(H-1,y+1);j++)for(let i=Math.max(0,x-1);i<=Math.min(W-1,x+1);i++){t+=bg[j*W+i]?0:1;n++}sf[y*W+x]=t/n}}
   if(m){const d=o.data;for(let y=0;y<oh;y++){const v=Math.min(H-1,Math.max(0,y0+(y+.5)*ky-.5)),yy=Math.min(H-2,v|0),fy=v-yy;
     for(let x=0;x<ow;x++){const u=Math.min(W-1,Math.max(0,x0+(x+.5)*k-.5)),xx=Math.min(W-2,u|0),fx=u-xx,q=yy*W+xx;
-      const f=((bg[q]?0:1-fx)+(bg[q+1]?0:fx))*(1-fy)+((bg[q+W]?0:1-fx)+(bg[q+W+1]?0:fx))*fy;
-      d[(y*ow+x)*4+3]=Math.max(0,Math.min(255,Math.round(((f-.5)*2+.5)*255)))}}}
+      const f=(sf[q]*(1-fx)+sf[q+1]*fx)*(1-fy)+(sf[q+W]*(1-fx)+sf[q+W+1]*fx)*fy;
+      d[(y*ow+x)*4+3]=Math.max(0,Math.min(255,Math.round(((f-.5)*2.4+.5)*255)))}}}
   g.putImageData(o,0,0);return c;
 }
-/* ---------- smart cut-out: a small model on the phone (silueta, U²-Net family) finds the clothing by shape and
+/* ---------- smart cut-out: a model on the phone (ISNet) finds the clothing by shape and
    shading, so white on white works. Downloaded once (~60 MB), then kept on the phone and used offline. ---------- */
 const mlPref=()=>{try{return localStorage.getItem('closet-ml')!=='0'}catch(e){return true}};
 const ML={
-  sess:null,p:null,ready:false,
+  S:768,sess:null,p:null,ready:false,
   load(onProg){
     if(this.p)return this.p;
     this.p=(async()=>{
       const ort=await import('./ml/ort.wasm.min.mjs');ort.env.wasm.numThreads=1;ort.env.wasm.wasmPaths=new URL('./ml/',location.href).href;
-      const res=await fetch('./ml/silueta.onnx');if(!res.ok)throw new Error('Smart cut-out download failed');
-      const total=+res.headers.get('content-length')||44173029,rd=res.body.getReader(),parts=[];let got=0;
+      const res=await fetch('./ml/isnet.onnx');if(!res.ok)throw new Error('Smart cut-out download failed');
+      const total=+res.headers.get('content-length')||46000000,rd=res.body.getReader(),parts=[];let got=0;
       for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;onProg&&onProg(Math.min(99,Math.round(got/total*100)))}
       const bytes=new Uint8Array(got);let o=0;for(const v of parts){bytes.set(v,o);o+=v.length}
       this.ort=ort;this.sess=await ort.InferenceSession.create(bytes,{executionProviders:['wasm']});this.ready=true;return this.sess;
@@ -452,25 +455,42 @@ const ML={
     this.p.catch(()=>{this.p=null});
     return this.p;
   },
-  // chance (0-1) that each pixel of the canvas is clothing, at the canvas's own size
-  async prob(cv,onProg){
-    const s=await this.load(onProg),ort=this.ort,S=320,W=cv.width,H=cv.height;
-    const c=document.createElement('canvas');c.width=S;c.height=S;const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(cv,0,0,S,S);
-    const d=g.getImageData(0,0,S,S).data,x=new Float32Array(3*S*S);let mx=1;for(let i=0;i<d.length;i++)if((i&3)<3&&d[i]>mx)mx=d[i];
-    const M=[.485,.456,.406],SD=[.229,.224,.225];for(let p=0;p<S*S;p++)for(let k=0;k<3;k++)x[k*S*S+p]=(d[p*4+k]/mx-M[k])/SD[k];
-    const out=await s.run({[s.inputNames[0]]:new ort.Tensor('float32',x,[1,3,S,S])}),y=out[s.outputNames[0]].data;
-    let a=Infinity,b=-Infinity;for(const v of y){if(v<a)a=v;if(v>b)b=v}const k=b>a?1/(b-a):0,P=new Float32Array(W*H);
-    for(let j=0;j<H;j++){const v=Math.min(S-1,Math.max(0,(j+.5)*S/H-.5)),y0=Math.min(S-2,v|0),fy=v-y0;
-      for(let i=0;i<W;i++){const u=Math.min(S-1,Math.max(0,(i+.5)*S/W-.5)),x0=Math.min(S-2,u|0),fx=u-x0,q=y0*S+x0;
-        P[j*W+i]=(((y[q]*(1-fx)+y[q+1]*fx)*(1-fy)+(y[q+S]*(1-fx)+y[q+S+1]*fx)*fy)-a)*k}}
-    return P;
+  // one pass of the model on a part of the canvas (r = x,y,w,h in canvas px), result at S×S
+  async run(cv,r){
+    const s=this.sess,ort=this.ort,S=this.S,c=document.createElement('canvas');c.width=S;c.height=S;const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(cv,r[0],r[1],r[2],r[3],0,0,S,S);
+    const d=g.getImageData(0,0,S,S).data,x=new Float32Array(3*S*S);
+    for(let p=0;p<S*S;p++)for(let k=0;k<3;k++)x[k*S*S+p]=d[p*4+k]/255-.5;
+    const y=(await s.run({[s.inputNames[0]]:new ort.Tensor('float32',x,[1,3,S,S])}))[s.outputNames[0]].data;
+    let a=Infinity,b=-Infinity;for(const v of y){if(v<a)a=v;if(v>b)b=v}const k=b>a?1/(b-a):0,P=new Float32Array(S*S);for(let i=0;i<S*S;i++)P[i]=(y[i]-a)*k;return P;
+  },
+  // place an S×S result for region r into a W×H map (smooth, bilinear)
+  paste(P,r,W,H){const S=this.S,o=new Float32Array(W*H);
+    for(let j=0;j<H;j++){const v=((j+.5)-r[1])/r[3]*S-.5;if(v<-.5||v>S-.5)continue;const vv=Math.min(S-1,Math.max(0,v)),y0=Math.min(S-2,vv|0),fy=vv-y0;
+      for(let i=0;i<W;i++){const u=((i+.5)-r[0])/r[2]*S-.5;if(u<-.5||u>S-.5)continue;const uu=Math.min(S-1,Math.max(0,u)),x0=Math.min(S-2,uu|0),fx=uu-x0,q=y0*S+x0;
+        o[j*W+i]=(P[q]*(1-fx)+P[q+1]*fx)*(1-fy)+(P[q+S]*(1-fx)+P[q+S+1]*fx)*fy}}return o},
+  // chance (0-1) that each pixel is clothing. cv is the sharp full-size photo; the map comes back at W×H.
+  async prob(cv,W,H,onProg,onStep){
+    await this.load(onProg);onStep&&onStep(1);
+    return this.paste(await this.run(cv,[0,0,cv.width,cv.height]),[0,0,W,H],W,H);
   }
 };
 // Turn the model's map into a cut-out. The strength slider sets how sure it must be (middle = 50%).
+// Drop thin bits hanging off the piece (a door edge under the hem, a hanger hook): shave the mask until only
+// solid parts are left, then give back the original pixels close to those parts.
+function trimStrands(bg,W,H,R){
+  const N=W*H,orig=bg.slice();openFg(bg,W,H,R);
+  const core=new Uint8Array(N);for(let p=0;p<N;p++)core[p]=bg[p]?0:1;const S=boxSum(core,W,H),G=R+2;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=y*W+x;bg[p]=!orig[p]&&S(x,y,G)[0]>0?0:1}
+}
 function probMask(P,W,H,tol){
-  const t=Math.min(.9,Math.max(.1,tol/60)),bg=new Uint8Array(W*H);for(let p=0;p<W*H;p++)bg[p]=P[p]<t?1:0;
+  // Sure pixels (above the slider's level, 50% in the middle) plus any less-sure pixels joined to them:
+  // on white-on-white the model is often only half sure of a sleeve, but it is joined to the shirt.
+  const t=Math.min(.9,Math.max(.1,tol/60)),lo=Math.min(t,.12),N=W*H,bg=new Uint8Array(N).fill(1),q=new Int32Array(N);let qt=0;
+  for(let p=0;p<N;p++)if(P[p]>=t){bg[p]=0;q[qt++]=p}
+  for(let qh=0;qh<qt;qh++){const p=q[qh];for(const m of nb(p,W,H))if(m>=0&&bg[m]&&P[m]>=lo){bg[m]=0;q[qt++]=m}}
+  trimStrands(bg,W,H,Math.max(3,Math.round(Math.max(W,H)/80)));
   if(!largest(bg,W,H,.03))return null;fillHoles(bg,W,H,.02);
-  let f=0;for(let p=0;p<W*H;p++)f+=bg[p]?0:1;return f/(W*H)<.95?bg:null;
+  let f=0;for(let p=0;p<N;p++)f+=bg[p]?0:1;return f/N<.95?bg:null;
 }
 const maskNow=(exact)=>(E.prob&&probMask(E.prob,E.img.width,E.img.height,E.tol))||autoMask(E.img,E.tol,E.box,E.F,exact);
 async function smartCut(ed){
@@ -479,8 +499,8 @@ async function smartCut(ed){
   try{
     say(ML.ready?'Finding the clothing…':'Getting smart cut-out ready…');
     await new Promise(r=>setTimeout(r,50));
-    const saved=ML.ready||await (window.caches?caches.match('./ml/silueta.onnx').then(Boolean).catch(()=>false):false);
-    let P=await ed.mlP(p=>say(saved?(p<99?'Getting smart cut-out ready…':'Finding the clothing…'):`Downloading smart cut-out, first time only… ${p}%`)),W=ed.work0W,H=ed.work0H;
+    const saved=ML.ready||await (window.caches?caches.match('./ml/isnet.onnx').then(Boolean).catch(()=>false):false);
+    let P=await ed.mlP(p=>say(saved?'Getting smart cut-out ready…':`Downloading smart cut-out, first time only… ${p}%`),n=>say(n===1?'Finding the clothing…':'Taking a closer look…')),W=ed.work0W,H=ed.work0H;
     for(let k=rot0;k<(ed.rot||0);k++){P=rotMask(P,W,H);[W,H]=[H,W]}
     if(E!==ed)return;ed.prob=P;
     if(!ed.touched){const m=probMask(P,W,H,ed.tol);if(m){ed.undo.push(ed.bg);ed.bg=m;drawEditor();applyGuess()}}
@@ -514,8 +534,9 @@ function guessPiece(src,bg){
   const runs=f=>{const y=row(f);let r=0,len=0;for(let x=x0;x<=x1+1;x++){const on=x<=x1&&!bg[y*W+x];if(on)len++;else{if(len>bw*.06)r++;len=0}}return r};
   const avg=(a,b,fn)=>{let s=0,n=0;for(let f=a;f<=b+1e-9;f+=.02){s+=fn(f);n++}return s/n};
   const sleeves=avg(.12,.3,rowW)/Math.max(.02,avg(.55,.8,rowW)),flare=avg(.8,.95,rowW)/Math.max(.02,avg(.15,.35,rowW));
-  let gap=0,gn=0;for(let f=.6;f<=.95;f+=.025){gn++;if(runs(f)===2)gap++}gap/=gn; // two legs
-  let hang=0,hn=0;for(let f=.45;f<=.9;f+=.025){hn++;if(runs(f)>=3)hang++}hang/=hn; // sleeves hanging down beside the body
+  const runW=f=>{const y=row(f),o=[];let len=0;for(let x=x0;x<=x1+1;x++){const on=x<=x1&&!bg[y*W+x];if(on)len++;else{if(len>bw*.06)o.push(len);len=0}}return o};
+  let gap=0,gn=0;for(let f=.6;f<=.95;f+=.025){gn++;const w=runW(f);if(w.length===2&&Math.min(...w)/Math.max(...w)>.45)gap++}gap/=gn; // two legs of similar width
+  let hang=0,hn=0;for(let f=.45;f<=.9;f+=.025){hn++;const w=runW(f);if(w.length>=3||w.length===2&&Math.min(...w)/Math.max(...w)<.45)hang++}hang/=hn; // sleeves hanging down beside the body
   let arms=0,an=0;for(let f=.3;f<=.62;f+=.02){an++;if(runs(f)>=3)arms++}arms/=an; // sleeves hanging beside the body
   let top1=0,tn=0;for(let f=.04;f<=.25;f+=.03){tn++;if(runs(f)===1)top1++}top1/=tn; // one joined waistband or shoulders
   // main colours (k-means on garment pixels)
@@ -542,7 +563,7 @@ function guessPiece(src,bg){
   else if(aspect<.8&&sleeves<1.35){cat='Shoes';type=shoeType}
   else if(arms>.5&&aspect>1.3){cat='Outerwear';type=pattern==='textured'?'knit cardigan':dark||neutral?'coat':'jacket'}
   else if(sleeves>1.35&&aspect>1.45){cat='Outerwear';type=pattern==='textured'?'knit cardigan':dark||neutral?'coat':'jacket'}
-  else if(sleeves>1.35||arms>.5||hang>.3){const long=arms>.5||hang>.3,pale=light||mL[0]>70&&chroma<25||main.name==='light blue';
+  else if(sleeves>1.35||arms>.5||hang>.3){const long=arms>.5||hang>.3,pale=light||mL[0]>70&&chroma<25||mL[0]>58&&chroma<14||main.name==='light blue';
     cat='Tops';type=pattern==='textured'&&!pale?'sweater':pale&&long&&pattern!=='print'&&pattern!=='stripe'?'shirt':long?'long-sleeve top':'t-shirt'}
   else if(flare>1.25&&aspect<1.5){cat='Bottoms';type='skirt'}
   else if(aspect>1.75||flare>1.25&&aspect>=1.5){cat='Dresses';type='dress'}
@@ -595,7 +616,7 @@ async function nextInQueue(){
   <div id="flds">${fields(E.it)}</div>
   <button class="btn pink wide" style="margin-top:20px" data-act="savenew">Save to closet</button>`);
   drawEditor();applyGuess();
-  if(mlPref()){const ed=E;ed.work0W=work.width;ed.work0H=work.height;ed.mlP=pr=>ML.prob(work,pr);smartCut(ed)}
+  if(mlPref()){const ed=E;ed.work0W=work.width;ed.work0H=work.height;const full0=full;ed.mlP=(pr,st)=>ML.prob(full0,work.width,work.height,pr,st);smartCut(ed)}
   if(E.aiBusy)analyze(E);
 }
 // Turn the photo a quarter turn clockwise, keeping the cut-out and its undo steps lined up.
@@ -731,7 +752,7 @@ $('#restore').addEventListener('change',e=>{const f=e.target.files[0];e.target.v
 $('#file').addEventListener('change',e=>{queue=[...e.target.files].slice(0,12);e.target.value='';if(queue.length)nextInQueue()});
 
 /* ---------- version and updates ---------- */
-const APP_VERSION=12;
+const APP_VERSION=14;
 $('#ver').textContent='v'+APP_VERSION;
 // Ask the website which version is live; if it's newer than this copy, offer a one-tap update.
 async function checkUpdate(){

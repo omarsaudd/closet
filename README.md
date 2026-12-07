@@ -18,6 +18,6 @@ Everything is stored on your phone (IndexedDB). Nothing goes to this website. Us
 - `sw.js`: offline support (internet first, phone copy when offline)
 - `version.json`: the live version number; the app compares it with its own and offers an update
 - `bump.sh`: run once per update to raise the version in `index.html`, `sw.js` and `version.json` together
-- `ml/`: the smart cut-out (a U²-Net background-removal model plus ONNX Runtime Web, ~60 MB). It runs on the phone, downloads on first use and is kept across updates. See `ml/NOTICE.txt`
+- `ml/`: the smart cut-out (the IS-Net background-removal model plus ONNX Runtime Web, ~60 MB). It runs on the phone, downloads on first use and is kept across updates. See `ml/NOTICE.txt`
 - `manifest.webmanifest`, `icons/`: home-screen install
 - `vendor/anthropic.mjs`: Anthropic TypeScript SDK 1.12.0, bundled for the browser

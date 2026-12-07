@@ -1,5 +1,6 @@
 Smart cut-out files
 
-silueta.onnx  - U^2-Net based background-removal model (8-bit), as published by the rembg project
-                (https://github.com/danielgatis/rembg, MIT). U^2-Net: https://github.com/xuebinqin/U-2-Net (Apache-2.0).
-ort.*         - ONNX Runtime Web 1.31.1 (https://github.com/microsoft/onnxruntime, MIT).
+isnet.onnx  - IS-Net (DIS) general-use background-removal model, https://github.com/xuebinqin/DIS (Apache-2.0),
+              as published by the rembg project (https://github.com/danielgatis/rembg, MIT). Converted for this app
+              to 8-bit weights (per channel) and made to accept any input size.
+ort.*       - ONNX Runtime Web 1.31.1 (https://github.com/microsoft/onnxruntime, MIT).
