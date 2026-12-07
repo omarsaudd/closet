@@ -62,16 +62,17 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 @media(min-width:640px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .tile{border:0;padding:0;background:var(--studio);border-radius:14px;aspect-ratio:3/4;display:flex;flex-direction:column;overflow:hidden;text-align:left}
-.tile .ph{flex:1;display:grid;place-items:center;padding:10%;min-height:0}
-.tile .ph>*{max-width:100%;max-height:100%;object-fit:contain;filter:drop-shadow(0 6px 8px rgba(0,0,0,.18))}
-.tile .ph svg{width:80%;height:auto}
+.tile .ph{flex:1;position:relative;min-height:0}
+/* pinned inside its own area so a tall photo can never spill over the name (Safari) */
+.tile .ph>*{position:absolute;left:10%;top:8%;width:80%;height:86%;object-fit:contain;filter:drop-shadow(0 6px 8px rgba(0,0,0,.18))}
+.tile span{flex:none}
 .tile span{font-size:12px;font-weight:600;padding:0 9px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .look{background:var(--card);border:1px solid var(--line);border-radius:20px;overflow:hidden;margin-bottom:18px}
 .board{background:var(--studio);display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:8px;padding:18px;min-height:300px}
 .board .col{display:flex;flex-direction:column;gap:8px;justify-content:center;align-items:center}
-.board .pc{display:grid;place-items:center;width:100%;flex:1;min-height:90px;max-height:220px}
-.board .pc>*{max-width:100%;max-height:100%;object-fit:contain;filter:drop-shadow(0 8px 10px rgba(0,0,0,.2))}
-.board .pc svg{width:72%;height:100%}
+.board .pc{position:relative;width:100%;flex:1;min-height:90px;max-height:220px}
+.board .pc>*{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 8px 10px rgba(0,0,0,.2))}
+.board .pc svg{left:14%;width:72%}
 .board .side .pc{max-height:130px}
 .look .txt{padding:16px 18px 18px}
 .look h3{font-size:26px;margin-bottom:6px}
@@ -674,7 +675,7 @@ async function guessSaved(it){
 function openItem(id){
   const it=byId(id);if(!it)return;
   openSheet(`<div class="ptop"><h2>${esc(it.name)}</h2><button class="x" data-act="close" aria-label="Close">×</button></div>
-  <div class="stage" style="min-height:220px;padding:20px"><div style="width:min(240px,70%);aspect-ratio:3/4;display:grid;place-items:center">${pic(it).replace('<svg','<svg style="width:100%"').replace('<img','<img style="max-width:100%;max-height:100%;filter:drop-shadow(0 10px 12px rgba(0,0,0,.2))"')}</div></div>
+  <div class="stage" style="min-height:220px;padding:20px"><div style="width:min(240px,70%);aspect-ratio:3/4;position:relative">${pic(it).replace('<svg','<svg style="position:absolute;inset:0;width:100%;height:100%"').replace('<img','<img style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 10px 12px rgba(0,0,0,.2))"')}</div></div>
   <p class="stat">${it.worn?`Worn ${it.worn} time${it.worn>1?'s':''}, last ${new Date(it.lastWorn).toLocaleDateString()}`:'Not worn yet'}${it.colors&&it.colors.length?'':''}</p>
   ${S.demo?'<p class="note">Demo pieces can\'t be edited.</p>':(okUrl(it.img)?`<button class="btn small ghost" data-act="reguess" data-k="${esc(it.id)}" style="margin-top:8px">Guess details from photo</button>`:'')+`<div id="flds">${fields(it)}</div>`+`<div class="row"><button class="btn pink" data-act="saveedit" data-k="${esc(it.id)}">Save changes</button><button class="btn ghost danger" data-act="delask" data-k="${esc(it.id)}">Delete</button></div><div id="delc"></div>`}`);
 }
@@ -752,7 +753,7 @@ $('#restore').addEventListener('change',e=>{const f=e.target.files[0];e.target.v
 $('#file').addEventListener('change',e=>{queue=[...e.target.files].slice(0,12);e.target.value='';if(queue.length)nextInQueue()});
 
 /* ---------- version and updates ---------- */
-const APP_VERSION=15;
+const APP_VERSION=16;
 $('#ver').textContent='v'+APP_VERSION;
 // Ask the website which version is live; if it's newer than this copy, offer a one-tap update.
 async function checkUpdate(){
