@@ -32,7 +32,7 @@ h1,h2,h3{font-family:"Bodoni Moda",Didot,Georgia,serif;font-weight:700;line-heig
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
-header{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(env(safe-area-inset-top) + 14px) max(5vw,18px) 10px;display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line)}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(env(safe-area-inset-top) + 40px) max(5vw,18px) 10px;display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line)}
 header h1{font-size:34px}
 .ver{font:600 12px/1 Manrope,system-ui,sans-serif;color:var(--mute);vertical-align:middle;margin-left:2px;letter-spacing:0}
 header small{color:var(--mute);font-size:13px;flex:1;text-align:right}
@@ -752,7 +752,7 @@ $('#restore').addEventListener('change',e=>{const f=e.target.files[0];e.target.v
 $('#file').addEventListener('change',e=>{queue=[...e.target.files].slice(0,12);e.target.value='';if(queue.length)nextInQueue()});
 
 /* ---------- version and updates ---------- */
-const APP_VERSION=14;
+const APP_VERSION=15;
 $('#ver').textContent='v'+APP_VERSION;
 // Ask the website which version is live; if it's newer than this copy, offer a one-tap update.
 async function checkUpdate(){
