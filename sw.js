@@ -1,7 +1,8 @@
 // Offline support. Pages are fetched fresh from the internet whenever there's a connection,
 // and the copy saved on the phone is used only when offline, so updates show up on the next open.
 // VERSION is set by bump.sh together with the version in index.html and version.json.
-const VERSION = 'closet-v9';
+const VERSION = 'closet-v10';
+const ML_CACHE = 'closet-ml-1';   // the smart cut-out model: kept across app updates, so it downloads only once
 const SHELL = ['./', './index.html', './manifest.webmanifest', './vendor/anthropic.mjs',
   './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png'];
 
@@ -11,7 +12,7 @@ self.addEventListener('install', e => {
     .then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k))))
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION && k !== ML_CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -23,6 +24,18 @@ self.addEventListener('fetch', e => {
   const fonts = /fonts\.(googleapis|gstatic)\.com$/.test(url.hostname);
   if (url.origin !== location.origin && !fonts) return;   // never touch Claude API calls
   if (url.pathname.endsWith('/version.json')) return;     // always straight from the internet
+
+  // Smart cut-out model and its runtime (~60 MB): download once, keep on the phone.
+  if (url.pathname.includes('/ml/')) {
+    e.respondWith(caches.open(ML_CACHE).then(async c => {
+      const hit = await c.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok) c.put(req, res.clone());
+      return res;
+    }));
+    return;
+  }
 
   // Fonts, icons and the bundled Claude library rarely change: phone copy first.
   if (fonts || url.pathname.includes('/icons/') || url.pathname.includes('/vendor/')) {
