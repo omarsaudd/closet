@@ -59,6 +59,11 @@ main{max-width:860px;margin:0 auto;padding:18px max(5vw,18px) calc(110px + env(s
 input[type=text],select,textarea{width:100%;min-height:46px;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:10px 12px;font-size:16px}
 textarea{min-height:64px;resize:vertical}
 input[type=range]{width:100%;accent-color:var(--acc);height:32px}
+.picks{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 8px;margin:0 -2px;scrollbar-width:none}.picks::-webkit-scrollbar{display:none}
+.pick{flex:none;width:64px;height:80px;border-radius:12px;border:2px solid transparent;background:var(--studio);padding:0;position:relative}
+.pick .ph{position:absolute;inset:6px}.pick .ph>*{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.pick[aria-pressed=true]{border-color:var(--acc)}.pick[aria-pressed=true]::after{content:'✓';position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;background:var(--acc);color:#fff;font-size:13px;font-weight:700;display:grid;place-items:center}
+.linkbtn{border:0;background:none;padding:0 2px;color:inherit;text-decoration:underline;font:inherit;min-height:0}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 @media(min-width:640px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .tile{border:0;padding:0;background:var(--studio);border-radius:14px;aspect-ratio:3/4;display:flex;flex-direction:column;overflow:hidden;text-align:left}
@@ -136,7 +141,7 @@ const WARM=['Light','Medium','Warm'];
 const SIL={Tops:'M30 15 L45 10 Q50 17 55 10 L70 15 L88 32 L78 42 L70 36 L70 105 L30 105 L30 36 L22 42 L12 32 Z',Outerwear:'M32 10 L45 6 L50 22 L55 6 L68 10 L86 30 L90 100 L78 100 L74 42 L74 112 L26 112 L26 42 L22 100 L10 100 L14 30 Z',Bottoms:'M30 8 L70 8 L75 112 L56 112 L50 40 L44 112 L25 112 Z',Dresses:'M38 6 L44 6 Q50 14 56 6 L62 6 L64 30 L58 44 L80 112 L20 112 L42 44 L36 30 Z',Shoes:'M12 66 L38 66 Q44 80 64 83 Q86 87 88 98 L88 104 L12 104 Z',Accessories:'M22 50 L78 50 L84 108 L16 108 Z'};
 const DEMO=[['White oxford shirt','Tops','#f4f4f0',['white'],4,2],['Navy merino knit','Tops','#22304f',['navy'],3,3],['Black tee','Tops','#1c1c1c',['black'],2,1],['Charcoal wool trousers','Bottoms','#4a4a4d',['charcoal'],4,2],['Dark wash jeans','Bottoms','#2d3e5c',['indigo'],2,2],['Emerald slip dress','Dresses','#13664c',['emerald'],3,1],['Camel coat','Outerwear','#b88a55',['camel'],4,3],['Black leather jacket','Outerwear','#202020',['black'],3,2],['White leather sneakers','Shoes','#efefea',['white'],2,2],['Black loafers','Shoes','#151515',['black'],4,2],['Tan leather tote','Accessories','#a8744a',['tan'],3,2]].map((d,i)=>({id:'demo'+i,kind:'item',name:d[0],cat:d[1],hex:d[2],colors:d[3],formality:d[4],warmth:d[5],pattern:'solid',tags:[],worn:0}));
 
-const S={items:[],looks:[],demo:false,tab:'style',filter:'All',occ:'Office',custom:'',weather:'Mild',results:[],missing:'',busy:false,loaded:false,installHint:false};
+const S={items:[],looks:[],demo:false,tab:'style',filter:'All',occ:'Office',custom:'',weather:'Mild',results:[],missing:'',must:[],busy:false,loaded:false,installHint:false};
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const okUrl=u=>typeof u==='string'&&(u.startsWith('data:image/')||u.startsWith('blob:'));
@@ -165,7 +170,7 @@ async function put(doc){
   try{await IDB.put('docs',strip(doc))}catch(e){toast('Could not save. Your phone may be out of space.')}
 }
 async function del(doc){
-  const list=doc.kind==='item'?S.items:S.looks;const i=list.findIndex(d=>d.id===doc.id);if(i>=0)list.splice(i,1);render();
+  const list=doc.kind==='item'?S.items:S.looks;const i=list.findIndex(d=>d.id===doc.id);if(i>=0)list.splice(i,1);S.must=S.must.filter(x=>x!==doc.id);render();
   try{await IDB.del('docs',doc.id);if(doc.kind==='item')await IDB.del('imgs',doc.id)}catch(e){toast('Could not delete. Try again.')}
 }
 
@@ -249,10 +254,12 @@ function viewStyle(){
   let h=`<div class="lbl" style="margin-top:0">Where are you going?</div><div class="chips">${OCC.map(o=>`<button class="chip" data-occ="${esc(o[0])}" aria-pressed="${S.occ===o[0]}">${esc(o[0])}</button>`).join('')}</div>
   <input type="text" id="custom" placeholder="Or describe it: gallery opening…" value="${esc(S.custom)}">
   <div class="lbl">Weather</div><div class="chips">${WEATHER.map(w=>`<button class="chip" data-w="${w}" aria-pressed="${S.weather===w}">${w}</button>`).join('')}</div>
+  ${its.length?`<div class="lbl">Build around <span class="stat" style="font-weight:500">${S.must.length?`${S.must.length} chosen · <button class="linkbtn" data-act="mustclear">Clear</button>`:'optional: tap pieces every outfit should include'}</span></div>
+  <div class="picks">${its.slice().sort((a,b)=>CATS.indexOf(a.cat)-CATS.indexOf(b.cat)).map(i=>`<button class="pick" data-must="${esc(i.id)}" aria-pressed="${S.must.includes(i.id)}" aria-label="${esc(i.name)}"><div class="ph">${pic(i)}</div></button>`).join('')}</div>`:''}
   <button class="btn pink wide" style="margin-top:16px" data-act="go" ${S.busy?'disabled':''}>${S.busy?'<span class="spin"></span>Putting looks together…':'Style me'}</button>
   ${AI.key()?'':'<p class="note">Suggestions use simple colour and dress-code rules for now.</p><button class="btn small ghost" data-act="settings">Add Claude for smarter styling</button>'}
   ${its.length<3?'<p class="note">Add a few more pieces for better combinations: at least a top, a bottom and shoes.</p>':''}`;
-  if(S.results.length){h+=`<div class="lbl" style="margin-top:26px">For ${esc(S.custom||S.occ)}, ${esc(S.weather.toLowerCase())} weather</div>`+S.results.map((l,i)=>lookCard(l,'r'+i)).join('');
+  if(S.results.length){h+=`<div class="lbl" style="margin-top:26px">For ${esc(S.custom||S.occ)}, ${esc(S.weather.toLowerCase())} weather${S.must.length?`, with ${esc(mustItems().map(i=>i.name).join(' and '))}`:''}</div>`+S.results.map((l,i)=>lookCard(l,'r'+i)).join('');
     if(S.missing)h+=`<p class="note">Worth adding: ${esc(S.missing)}</p>`}
   return h;
 }
@@ -281,6 +288,25 @@ function viewSaved(){
 }
 
 /* ---------- styling engine ---------- */
+// Pieces you choose to build around. An outfit has at most one bottom, one dress, one pair of shoes,
+// and a dress doesn't go with a top or bottom; several tops (layers), outerwear and accessories are fine.
+const ONE=['Bottoms','Dresses','Shoes'];
+const clash=(a,b)=>a.cat===b.cat&&ONE.includes(a.cat)||a.cat==='Dresses'&&(b.cat==='Tops'||b.cat==='Bottoms')||b.cat==='Dresses'&&(a.cat==='Tops'||a.cat==='Bottoms');
+const mustItems=()=>S.must.map(byId).filter(Boolean);
+function toggleMust(id){
+  const it=byId(id);if(!it)return;
+  if(S.must.includes(id)){S.must=S.must.filter(x=>x!==id);return}
+  const out=mustItems().filter(m=>clash(m,it));
+  if(out.length)toast(`Swapped out ${out.map(m=>m.name).join(', ')}: an outfit has room for one.`);
+  S.must=[...S.must.filter(x=>!out.some(m=>m.id===x)),id];
+}
+// Make sure a look holds every chosen piece, dropping whatever they replace.
+function withMust(ids){
+  const must=mustItems();let rest=ids.map(byId).filter(i=>i&&!S.must.includes(i.id));
+  const added=must.filter(m=>!ids.includes(m.id)); // a chosen piece that was left out takes the place of one of its kind
+  rest=rest.filter(i=>!must.some(m=>clash(m,i))&&!added.some(m=>m.cat===i.cat));
+  return [...must.map(m=>m.id),...rest.map(i=>i.id)];
+}
 async function styleMe(){
   const its=items();if(its.length<2){toast('Add a few pieces first.');return}
   S.busy=true;S.results=[];S.missing='';render();
@@ -289,9 +315,10 @@ async function styleMe(){
     if(AI.key()){
       const today=Date.now();
       const list=its.map(i=>({id:i.id,name:i.name,category:i.cat,colors:i.colors,pattern:i.pattern,formality:i.formality,warmth:WARM[(i.warmth||2)-1],style:i.tags,description:i.desc||'',timesWorn:i.worn||0,daysSinceWorn:i.lastWorn?Math.round((today-i.lastWorn)/864e5):null}));
-      const prompt=`You are a sharp, practical personal stylist. Build outfits ONLY from this wardrobe (JSON):\n${JSON.stringify(list)}\n\nOccasion: ${occ}\nWeather: ${S.weather}\n\nRules: each look is either a dress, or a top plus a bottom; add shoes when the wardrobe has suitable ones; add outerwear when the weather or dress code calls for it; add at most one accessory. Match the dress code of the occasion closely (formality 1 = gym, 5 = black tie). Use colour harmony: neutrals anchor, at most one bold colour or pattern focal point. Prefer pieces not worn recently. Give up to 3 clearly different looks, best first. If the wardrobe can't dress this occasion well, say so in "missing" and still give the closest options.\nFor each look: title is a 2-4 word name; items are wardrobe ids; why is one or two sentences on why it works for this occasion; tip is one short styling tip (tuck, roll, layer...). missing is the one piece that would most improve options for this occasion, or an empty string.`;
+      const prompt=`You are a sharp, practical personal stylist. Build outfits ONLY from this wardrobe (JSON):\n${JSON.stringify(list)}\n\nOccasion: ${occ}\nWeather: ${S.weather}\n${S.must.length?`Every look MUST include all of these pieces (ids): ${JSON.stringify(S.must)}. Build each look around them.\n`:''}\nRules: each look is either a dress, or a top plus a bottom; add shoes when the wardrobe has suitable ones; add outerwear when the weather or dress code calls for it; add at most one accessory. Match the dress code of the occasion closely (formality 1 = gym, 5 = black tie). Use colour harmony: neutrals anchor, at most one bold colour or pattern focal point. Prefer pieces not worn recently. Give up to 3 clearly different looks, best first. If the wardrobe can't dress this occasion well, say so in "missing" and still give the closest options.\nFor each look: title is a 2-4 word name; items are wardrobe ids; why is one or two sentences on why it works for this occasion; tip is one short styling tip (tuck, roll, layer...). missing is the one piece that would most improve options for this occasion, or an empty string.`;
       const r=await askJSON(prompt,SCH_LOOKS,'medium');
       const looks=(r&&Array.isArray(r.looks)?r.looks:[]).map(l=>({id:uid('l-'),kind:'look',title:String(l.title||'Look'),items:(Array.isArray(l.items)?l.items:[]).map(String).filter(id=>byId(id)).filter((v,i,a)=>a.indexOf(v)===i),why:String(l.why||''),tip:String(l.tip||''),occasion:occ})).filter(l=>l.items.length>=2);
+      looks.forEach(l=>{l.items=withMust(l.items)});
       if(!looks.length)throw new Error('empty');
       S.results=looks.slice(0,3);S.missing=String(r.missing||'');
     }else S.results=ruleLooks(occ);
@@ -309,10 +336,14 @@ function ruleLooks(occ){
   const pool=c=>its.filter(i=>i.cat===c&&fit(i));
   const tops=pool('Tops'),bots=pool('Bottoms'),dr=pool('Dresses'),sh=pool('Shoes'),ou=pool('Outerwear'),ac=pool('Accessories');
   const pick=a=>a[Math.floor(Math.random()*a.length)];const seen=new Set(),out=[];
+  const must=mustItems(),has=c=>must.some(m=>m.cat===c),free=a=>a.filter(i=>!S.must.includes(i.id));
   for(let n=0;n<300&&out.length<3;n++){
-    let set=[];if(dr.length&&(!tops.length||!bots.length||Math.random()<.3))set=[pick(dr)];else if(tops.length&&bots.length)set=[pick(tops),pick(bots)];else break;
-    if(sh.length)set.push(pick(sh));if(ou.length&&(w==='Cold'||w==='Rainy'||target>=4&&Math.random()<.5))set.push(pick(ou));if(ac.length&&Math.random()<.5)set.push(pick(ac));
-    const bold=set.filter(i=>!(i.colors||[]).every(c=>NEUT.test(c))).length;if(bold>1)continue;
+    let set=must.slice();
+    if(has('Dresses')){}else if(has('Tops')||has('Bottoms')){if(!has('Bottoms')){if(!bots.length)break;set.push(pick(bots))}if(!has('Tops')){if(!free(tops).length)break;set.push(pick(free(tops)))}}
+    else if(dr.length&&(!tops.length||!bots.length||Math.random()<.3))set.push(pick(dr));else if(tops.length&&bots.length)set.push(pick(tops),pick(bots));else if(!must.length)break;else continue;
+    if(!has('Shoes')&&sh.length)set.push(pick(sh));if(!has('Outerwear')&&free(ou).length&&(w==='Cold'||w==='Rainy'||target>=4&&Math.random()<.5))set.push(pick(free(ou)));if(!has('Accessories')&&free(ac).length&&Math.random()<.5)set.push(pick(free(ac)));
+    set=set.filter((v,i,a)=>a.indexOf(v)===i);if(set.length<2)continue;
+    const bold=set.filter(i=>!(i.colors||[]).every(c=>NEUT.test(c))).length;if(bold>1+must.filter(i=>!(i.colors||[]).every(c=>NEUT.test(c))).length&&n<250)continue;
     const k=set.map(i=>i.id).sort().join();if(seen.has(k))continue;seen.add(k);
     out.push({id:uid('l-'),kind:'look',title:['Easy match','Clean lines','Quiet contrast'][out.length],items:set.map(i=>i.id),why:bold?`One colour leads and neutrals keep it right for ${occ.toLowerCase()}.`:`All neutrals, pitched at the right level of dress for ${occ.toLowerCase()}.`,tip:'',occasion:occ});
   }
@@ -677,7 +708,7 @@ function openItem(id){
   openSheet(`<div class="ptop"><h2>${esc(it.name)}</h2><button class="x" data-act="close" aria-label="Close">×</button></div>
   <div class="stage" style="min-height:220px;padding:20px"><div style="width:min(240px,70%);aspect-ratio:3/4;position:relative">${pic(it).replace('<svg','<svg style="position:absolute;inset:0;width:100%;height:100%"').replace('<img','<img style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 10px 12px rgba(0,0,0,.2))"')}</div></div>
   <p class="stat">${it.worn?`Worn ${it.worn} time${it.worn>1?'s':''}, last ${new Date(it.lastWorn).toLocaleDateString()}`:'Not worn yet'}${it.colors&&it.colors.length?'':''}</p>
-  ${S.demo?'<p class="note">Demo pieces can\'t be edited.</p>':(okUrl(it.img)?`<button class="btn small ghost" data-act="reguess" data-k="${esc(it.id)}" style="margin-top:8px">Guess details from photo</button>`:'')+`<div id="flds">${fields(it)}</div>`+`<div class="row"><button class="btn pink" data-act="saveedit" data-k="${esc(it.id)}">Save changes</button><button class="btn ghost danger" data-act="delask" data-k="${esc(it.id)}">Delete</button></div><div id="delc"></div>`}`);
+  ${S.demo?'<p class="note">Demo pieces can\'t be edited.</p>':`<div class="row" style="margin-top:8px"><button class="btn small pink" data-act="stylepiece" data-k="${esc(it.id)}">Style this piece</button>${okUrl(it.img)?`<button class="btn small ghost" data-act="reguess" data-k="${esc(it.id)}">Guess details from photo</button>`:''}</div>`+`<div id="flds">${fields(it)}</div>`+`<div class="row"><button class="btn pink" data-act="saveedit" data-k="${esc(it.id)}">Save changes</button><button class="btn ghost danger" data-act="delask" data-k="${esc(it.id)}">Delete</button></div><div id="delc"></div>`}`);
 }
 
 function openSettings(){
@@ -701,6 +732,7 @@ function openSettings(){
 document.addEventListener('click',e=>{
   const t=e.target.closest('button');if(!t)return;
   if(t.dataset.tab){S.tab=t.dataset.tab;render();scrollTo(0,0);return}
+  if(t.dataset.must){toggleMust(t.dataset.must);const sx=t.parentElement.scrollLeft;render();const pk=document.querySelector('.picks');if(pk)pk.scrollLeft=sx;return}
   if(t.dataset.occ){S.occ=t.dataset.occ;S.custom='';render();return}
   if(t.dataset.w){S.weather=t.dataset.w;render();return}
   if(t.dataset.f){S.filter=t.dataset.f;render();return}
@@ -709,6 +741,8 @@ document.addEventListener('click',e=>{
   if(a==='add'){if(S.demo){S.demo=false;S.results=[]}$('#file').click()}
   else if(a==='demo'){S.demo=true;S.results=[];S.tab='style';render()}
   else if(a==='enddemo'){S.demo=false;S.results=[];render()}
+  else if(a==='mustclear'){S.must=[];render()}
+  else if(a==='stylepiece'){S.must=[];toggleMust(k);S.results=[];S.tab='style';closeSheet();render();scrollTo(0,0);toast('Pick the occasion, then tap Style me.')}
   else if(a==='go'){const c=$('#custom');S.custom=c?c.value.trim():'';styleMe()}
   else if(a==='save'){const l=S.results[+k.slice(1)];if(l)put({...l,saved:Date.now()}).then(()=>toast('Look saved'))}
   else if(a==='unsave'){const l=S.looks.find(x=>x.id===k);if(l)del(l)}
@@ -753,7 +787,7 @@ $('#restore').addEventListener('change',e=>{const f=e.target.files[0];e.target.v
 $('#file').addEventListener('change',e=>{queue=[...e.target.files].slice(0,12);e.target.value='';if(queue.length)nextInQueue()});
 
 /* ---------- version and updates ---------- */
-const APP_VERSION=16;
+const APP_VERSION=17;
 $('#ver').textContent='v'+APP_VERSION;
 // Ask the website which version is live; if it's newer than this copy, offer a one-tap update.
 async function checkUpdate(){
